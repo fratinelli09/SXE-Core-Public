@@ -6,9 +6,11 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
+#include "CCsvFeed.h"
 #include "CSimExchange.h"
 #include "CSimStateFile.h"
 
@@ -401,6 +403,220 @@ namespace
 		CHECK(Count(ex.TakeEvents(), ExchangeEvent::Kind::Flat) == 1);
 	}
 
+	//text file in the temporary folder, removed at the end
+	struct TempFile
+	{
+		std::string strPath;
+		TempFile(const char* pszName, const std::string& strText):
+			strPath((std::filesystem::temp_directory_path() / pszName).string())
+		{
+			std::ofstream(strPath) << strText;
+		}
+		~TempFile() { std::error_code ec; std::filesystem::remove(strPath, ec); }
+	};
+
+	//one gain and one liquidation: two closed positions, one in profit
+	void LiquidationIsClosed()
+	{
+		for(MarginMode eMargin : {MarginMode::Isolated, MarginMode::Crossed})
+		{
+			CSimExchange ex(Rules(eMargin, PositionMode::OneWay), 1000);
+			ex.Refresh(1000, 100);
+			ex.MarketBuy(500, 10);
+			ex.Refresh(2000, 110);
+			ex.Close();
+			ex.MarketBuy(500, 20);
+			ex.Refresh(3000, 80);
+			CHECK(!ex.AnyOpen());
+			CHECK(ex.GetStats().nClosed == 2);
+			CHECK(ex.GetStats().nWins == 1);
+			CHECK(ex.GetStats().nLiquidations == 1);
+		}
+
+		//a part closed with a large gain covers the margin lost: in profit
+		CSimExchange ex(Rules(MarginMode::Isolated, PositionMode::OneWay), 1000);
+		ex.Refresh(1000, 100);
+		ex.MarketBuy(100, 10);										//long 10, margin 100
+		ex.Refresh(2000, 150);
+		ex.Reduce(PositionSide::Long, 8);							//+400, margin left 20
+		ex.Refresh(3000, 80);
+		CHECK(!ex.AnyOpen());
+		CHECK(ex.GetStats().nClosed == 1 && ex.GetStats().nWins == 1 && ex.GetStats().nLiquidations == 1);
+	}
+
+	//settlements at the times of the history (every 4 hours), fixed rate at the 8-hour times without a value
+	void FundingTimes()
+	{
+		const long long nDay = 1704067200;							//2024-01-01 00:00 UTC
+		const TempFile file("sxe_exchange_test_funding.csv",
+		                    "timestamp,funding_rate\n2024-01-01 04:00,0.001\n2024-01-01 08:00,0.002\n"
+		                    "2024-01-01 12:00,-0.0005\n2024-01-01 12:00,-0.0005\n");
+		CSimExchange ex(Rules(MarginMode::Crossed, PositionMode::OneWay), 10000);
+		std::string strError;
+		ex.SetSimRules(true, 0.0001, 1);
+		CHECK(ex.LoadFunding(file.strPath, strError));
+		CHECK(ex.FundingCount() == 3);								//the repeated row counts once
+		ex.ApplyFunding(nDay + 3600, 100);
+		ex.Refresh(nDay + 3600, 100);
+		ex.MarketBuy(1000, 1);										//10 contracts, 1000 USDT
+		const double vPaid[] = {0, 0, 1, 1, 1, 1, 3, 3, 3, 3, 2.5, 2.5, 2.5, 2.5, 2.6};
+		for(int h = 2; h <= 16; h++)
+		{
+			ex.ApplyFunding(nDay + h * 3600, 100);
+			NEAR(ex.GetStats().dFundingPaid, vPaid[h - 2]);
+		}
+
+		//the same period in one candle: the same total
+		CSimExchange gap(Rules(MarginMode::Crossed, PositionMode::OneWay), 10000);
+		gap.SetSimRules(true, 0.0001, 1);
+		gap.LoadFunding(file.strPath, strError);
+		gap.ApplyFunding(nDay + 3600, 100);
+		gap.Refresh(nDay + 3600, 100);
+		gap.MarketBuy(1000, 1);
+		gap.ApplyFunding(nDay + 16 * 3600, 100);
+		NEAR(gap.GetStats().dFundingPaid, 2.6);
+	}
+
+	//the multiplier increases what is paid, never what is received; 0 = no funding at all
+	void FundingMultiplier()
+	{
+		const double vMultiplier[] = {1, 2, 0.5, 0};
+		const double vLong[]       = {1, 2, 0.5, 0};				//1000 USDT * 0.001 paid
+		const double vShort[]      = {-1, -1, -0.5, 0};				//received
+		for(int i = 0; i < 4; i++)
+			for(PositionSide eSide : {PositionSide::Long, PositionSide::Short})
+			{
+				CSimExchange ex(Rules(MarginMode::Crossed, PositionMode::OneWay), 10000);
+				ex.SetSimRules(true, 0.001, vMultiplier[i]);
+				ex.ApplyFunding(0, 100);
+				ex.Refresh(10, 100);
+				if(eSide == PositionSide::Long)
+					ex.MarketBuy(1000, 1);
+				else
+					ex.MarketSell(1000, 1);
+				ex.ApplyFunding(8 * 3600, 100);
+				NEAR(ex.GetStats().dFundingPaid, eSide == PositionSide::Long ? vLong[i] : vShort[i]);
+			}
+	}
+
+	//a buy at 95 and a stop at 90 both reached by the same price: first the buy, then the stop of
+	//the whole position, whatever the order in which they were placed
+	void FillsInPriceOrder()
+	{
+		double vWallet[2] = {0, 0};
+		for(int k = 0; k < 2; k++)
+		{
+			CSimExchange ex(Rules(MarginMode::Crossed, PositionMode::OneWay), 10000);
+			ex.Refresh(1000, 100);
+			ex.MarketBuy(1000, 1);
+			if(k == 0)
+				ex.StopClose(PositionSide::Long, 90, 0);
+			ex.LimitBuy(95, 950, 1);
+			if(k == 1)
+				ex.StopClose(PositionSide::Long, 90, 0);
+			ex.Refresh(2000, 85);
+			CHECK(!ex.AnyOpen());
+			const std::vector<Fill> v = ex.TakeFills();
+			CHECK(v.size() == 2 && v[0].eType == OrderType::Limit && v[1].eType == OrderType::Stop);
+			vWallet[k] = ex.GetAccount().dWallet;
+		}
+		//10 at 100 and 10 at 95, closed at 85
+		NEAR(vWallet[0], 10000 - 1000 * 0.0006 - 950 * 0.0002 - 150 - 100 - 1700 * 0.0006);
+		NEAR(vWallet[1], vWallet[0]);
+	}
+
+	//gap in the data: no price invented inside it, a stop fills at the first price after the gap
+	void FeedGap()
+	{
+		const TempFile file("sxe_exchange_test_gap.csv",
+		                    "t,o,h,l,c,v\n2024-01-01 00:00,100,100,100,100,1\n2024-01-01 01:00,100,100,100,100,1\n"
+		                    "2024-01-03 00:00,70,71,69,70,1\n2024-01-03 01:00,72,72,72,72,1\n");
+		CCsvFeed feed;
+		CHECK(feed.Load(file.strPath, "", ""));
+		CHECK(feed.Gaps() == 1);
+		feed.SetTicks(2, 0.002);
+		CSimExchange ex(Rules(MarginMode::Crossed, PositionMode::OneWay), 10000);
+		MarketStep step;
+		bool bStarted = false;
+		std::vector<Fill> vFills;
+		double dFirstAfterGap = 0, dSecondAfter = 0;
+		while(feed.Next(step))
+		{
+			if(step.bFirstTick && step.nCandleTime == 1704240000)
+				dFirstAfterGap = step.dPrice;
+			if(step.bFirstTick && step.nCandleTime == 1704243600)
+				dSecondAfter = step.dPrice;
+			ex.Refresh(step.nTime, step.dPrice);
+			for(const Fill& f : ex.TakeFills())
+				vFills.push_back(f);
+			if(!bStarted)
+			{
+				bStarted = true;
+				ex.MarketBuy(1000, 1);
+				ex.StopClose(PositionSide::Long, 95, 0);
+			}
+		}
+		NEAR(dFirstAfterGap, 70);									//the open of the candle after the gap
+		CHECK(dSecondAfter > 70 && dSecondAfter < 70.5);			//no gap: intermediate ticks from the close
+		CHECK(vFills.size() == 1);
+		if(vFills.size() == 1)
+			NEAR(vFills[0].dPrice, 70);
+	}
+
+	//interval from the most frequent distance, rows with the high below the low discarded
+	void FeedDirtyData()
+	{
+		const TempFile file("sxe_exchange_test_dirty.csv",
+		                    "t,o,h,l,c,v\n2024-01-01 00:00,100,101,99,100,1\n2024-01-01 05:00,100,101,99,100,1\n"
+		                    "2024-01-01 06:00,100,101,99,100,1\n2024-01-01 07:00,100,90,120,100,1\n"
+		                    "2024-01-01 08:00,100,101,99,100,1\n2024-01-01 09:00,100,101,99,100,1\n"
+		                    "2024-01-01 09:30,100,101,99,100,1\n");
+		CCsvFeed feed;
+		CHECK(feed.Load(file.strPath, "", ""));
+		CHECK(feed.Count() == 6);
+		CHECK(feed.SkippedRows() == 1);
+		CHECK(feed.Interval() == 3600);
+		CHECK(feed.Gaps() == 2);									//00:00-05:00 and the row discarded
+		feed.SetTicks(1, 0.002);
+		MarketStep step;
+		long long nLast = 0;
+		bool bForward = true;
+		while(feed.Next(step))
+		{
+			bForward = bForward && step.nTime >= nLast;
+			nLast = step.nTime;
+		}
+		CHECK(bForward);
+	}
+
+	//state of a version before 2.3: the funding is saved as the number of the 8-hour slot
+	void OldStateFunding()
+	{
+		CSimExchange ex(Rules(MarginMode::Crossed, PositionMode::OneWay), 10000);
+		ex.ApplyFunding(10 * 8 * 3600 + 7200, 100);
+		SimState state;
+		state.strDataFile = "x.csv";
+		state.strStrategy = "test";
+		state.exchange    = ex.GetSnapshot();
+		const TempFile file("sxe_exchange_test_old_state.txt", "");
+		std::string strError;
+		CHECK(CSimStateFile::Save(file.strPath, state, strError));
+		SimState loaded;
+		CHECK(CSimStateFile::Load(file.strPath, loaded, strError));
+		CHECK(loaded.exchange.nFundingTime == 10 * 8 * 3600 + 7200);
+
+		std::string strText, strLine;
+		{
+			std::ifstream in(file.strPath);
+			while(std::getline(in, strLine))
+				strText += (strLine.rfind("funding_time", 0) == 0 ? std::string("funding_slot = 10") : strLine) + "\n";
+		}
+		std::ofstream(file.strPath) << strText;
+		SimState old;
+		CHECK(CSimStateFile::Load(file.strPath, old, strError));
+		CHECK(old.exchange.nFundingTime == 10 * 8 * 3600);
+	}
+
 	//state saved and reloaded: positions, orders (stops too) and totals of the cycle
 	void StateRoundTrip()
 	{
@@ -461,6 +677,13 @@ int main()
 	LimitShort();
 	LimitFillCrossedFullyCommitted();
 	HedgeKeepsBoth();
+	LiquidationIsClosed();
+	FundingTimes();
+	FundingMultiplier();
+	FillsInPriceOrder();
+	FeedGap();
+	FeedDirtyData();
+	OldStateFunding();
 	StateRoundTrip();
 
 	std::printf("%d checks, %d failed\n", nChecks, nFailed);

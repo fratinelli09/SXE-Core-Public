@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <map>
 
 #include "TimeUtils.h"
 
@@ -103,7 +104,7 @@ std::shared_ptr<const CandleSeries> CCsvFeed::Read(const std::string& strFile, c
 		                 (c.nTime = TimeUtils::Parse(bSplitTime ? vFields[0] + " " + vFields[1] : vFields[0])) > 0 &&
 		                 ToDouble(vFields[nPrice], c.dOpen) && ToDouble(vFields[nPrice + 1], c.dHigh) &&
 		                 ToDouble(vFields[nPrice + 2], c.dLow) && ToDouble(vFields[nPrice + 3], c.dClose) &&
-		                 c.dOpen > 0 && c.dHigh > 0 && c.dLow > 0 && c.dClose > 0;
+		                 c.dOpen > 0 && c.dHigh > 0 && c.dLow > 0 && c.dClose > 0 && c.dHigh >= c.dLow;
 		if(!bOk)
 		{
 			//the first row can be the header
@@ -137,7 +138,17 @@ std::shared_ptr<const CandleSeries> CCsvFeed::Read(const std::string& strFile, c
 		return nullptr;
 	}
 
-	pRead->nInterval = vCandles.size() > 1 ? vCandles[1].nTime - vCandles[0].nTime : 0;
+	//the most frequent distance (the shortest of two equally frequent): the first rows can have a gap
+	std::map<long long, size_t> distances;
+	for(size_t i = 1; i < vCandles.size(); i++)
+		++distances[vCandles[i].nTime - vCandles[i - 1].nTime];
+	size_t nMost = 0;
+	for(const auto& d : distances)
+		if(d.second > nMost)
+		{
+			nMost = d.second;
+			pRead->nInterval = d.first;
+		}
 	for(size_t i = 1; i < vCandles.size(); i++)
 		if(vCandles[i].nTime - vCandles[i - 1].nTime > pRead->nInterval)
 			++pRead->nGaps;
@@ -183,8 +194,10 @@ void CCsvFeed::_BuildTicks(size_t nIndex)
 		vPoints[nPoints++] = c.dClose;
 	}
 
-	//it starts from the previous close: the same path also after a resume
-	double dCur = nIndex > 0 ? vCandles[nIndex - 1].dClose : 0;
+	//it starts from the previous close (the same path also after a resume); after a gap the prices
+	//in between are unknown and it starts from the candle itself
+	const bool bGap = nIndex > 0 && c.nTime - vCandles[nIndex - 1].nTime > pSeries->nInterval;
+	double dCur = nIndex > 0 && !bGap ? vCandles[nIndex - 1].dClose : 0;
 
 	for(int i = 0; i < nPoints; i++)
 	{
@@ -226,7 +239,12 @@ bool CCsvFeed::Next(MarketStep& step)
 	const size_t nCount = vTicks.size();
 	const size_t i = nTick++;
 
-	step.nTime       = c.nTime + pSeries->nInterval * static_cast<long long>(i + 1) / static_cast<long long>(nCount);
+	//a candle closer than the interval starts before: the time never goes back
+	long long nDuration = pSeries->nInterval;
+	if(nCandle + 1 < vCandles.size())
+		nDuration = std::min(nDuration, vCandles[nCandle + 1].nTime - c.nTime);
+
+	step.nTime       = c.nTime + nDuration * static_cast<long long>(i + 1) / static_cast<long long>(nCount);
 	step.dPrice      = vTicks[i];
 	step.nCandleTime = c.nTime;
 	step.bFirstTick  = (i == 0);

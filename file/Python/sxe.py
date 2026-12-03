@@ -93,9 +93,9 @@ class Result:
     final_equity: float
     return_pct: float
     max_drawdown_pct: float
-    cycles: int             # positions closed by the strategy
-    wins: int
-    liquidations: int
+    cycles: int             # positions closed, liquidations included (since 2.3)
+    wins: int               # of cycles, those with a net gain
+    liquidations: int       # of cycles, those liquidated
     orders: int
     rejected: int
     fees: float

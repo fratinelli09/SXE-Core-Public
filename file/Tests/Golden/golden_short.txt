@@ -50,4 +50,4 @@ CYCLE;OPEN;CLOSE;CAPITAL_START;CAPITAL_END;GROWTH%;DRAWDOWN%;MAX_LEVERAGE;BUYS;E
 49;2023-06-14 20:46;2023-06-20 16:55;16.13;8.09;-49.84;-49.84;4.95;1;24966.87;24966.87;27395.00;0.05;-0.07;liquidation;short
 50;2023-06-20 16:55;2023-06-21 15:48;8.09;4.23;-47.69;-47.69;4.74;1;27389.52;27389.52;30000.00;0.02;-0.01;liquidation;short
 51;2023-06-21 15:48;2023-07-24 09:28;4.23;4.79;13.30;-27.67;4.96;1;29994.00;29994.00;29360.00;0.02;-0.14;strategy;short
-# Simulation finished (capital 4.79 USDT below the minimum order) at 2023-07-24 09:28: equity 4.79 USDT (-99.90% on the initial capital), drawdown max -99.94%, closed cycles 36 (in profit 36), liquidations 15, orders 87, rejected 0, fees 63.34 USDT, funding -89.46 USDT
+# Simulation finished (capital 4.79 USDT below the minimum order) at 2023-07-24 09:28: equity 4.79 USDT (-99.90% on the initial capital), drawdown max -99.94%, closed cycles 51 (in profit 36), liquidations 15, orders 87, rejected 0, fees 63.34 USDT, funding -89.46 USDT

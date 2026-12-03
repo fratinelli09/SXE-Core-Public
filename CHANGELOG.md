@@ -6,6 +6,34 @@ The strategy interface has its own number (`SXE_API_VERSION` in `file/SDK/Strate
 the engine refuses strategies built for a different one.
 
 
+## 2.3.0 - 2026-12-03
+
+Fidelity of the simulation. The strategy interface and the C interface do not change.
+
+- **Liquidated positions count among the closed ones.** `closed cycles` in the summary and
+  `cycles` in the C interface and in `sxe.py` now include the liquidations, and `wins` is
+  measured on all of them: before, a strategy with 221 gains and 31 liquidations showed 221
+  closed cycles out of 221 in profit. Positions closed completely by the offset in cross hedge
+  count too. Programs that added `cycles + liquidations` must use `cycles` alone.
+- **Gaps in the data.** After missing candles the price path restarts from the first price of the
+  new candle: before, the engine walked from the previous close and filled stops at prices that
+  were only interpolated.
+- **Funding at the times of the history**, also every 4, 2 or 1 hours: before, only the values at
+  00:00, 08:00 and 16:00 UTC counted correctly. The fixed `funding_rate` is used at those three
+  times where the history has no value. Saved states of the previous versions can be resumed.
+- **`funding_multiplier` increases only the funding paid**: before, the funding received was
+  multiplied as well, so a stress test could improve the result. Below 1 it reduces both. The
+  example configuration now has 1 (real funding) instead of 2.
+- **Orders reached by the same price** are filled in the order in which the price meets them, not
+  in the order in which they were placed.
+- **Dirty data**: rows with the high below the low are skipped and counted; the duration of a
+  candle is the most frequent distance between rows, not the one between the first two.
+
+Golden references: in all of them except `golden_bitget` (funding multiplier 2) the cycles are
+identical and only the number of closed cycles in the summary changes. New exchange tests for
+every point.
+
+
 ## 2.2.1 - 2026-11-27
 
 - Limit orders that open or increase a position are no longer cancelled at the fill for lack

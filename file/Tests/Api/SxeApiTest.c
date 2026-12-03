@@ -210,7 +210,7 @@ int main(int argc, char* argv[])
 	CHECK(fullResult.finished == 1 && fullResult.error == 0, "result finished without error");
 	CHECK(c.nLog > 0, "log callback called");
 	CHECK(c.nProgress == (int)(fullResult.steps / 1000) && c.bProgressOk, "progress callback every 1000 steps, values consistent");
-	CHECK(c.nCycles == fullResult.cycles + fullResult.liquidations + fullResult.open_at_end,
+	CHECK(c.nCycles == fullResult.cycles + fullResult.open_at_end,
 	      "cycle callback for every closed cycle, liquidation and open cycle at the end");
 	snprintf(buf, sizeof(buf), "%s/full/Backup/total_result.txt", g_pszWork);
 	CHECK(FileExists(buf), "full run writes total_result.txt");
@@ -337,7 +337,7 @@ int main(int argc, char* argv[])
 		CHECK(status == SXE_OK && SameResult(&fullResult, sxe_engine_result(e)),
 		      "candles from memory (data_file not needed): the same numbers as the run from the CSV");
 		CHECK(fills.bOk, "fills and candles with consistent values");
-		CHECK(fills.nClose == fullResult.cycles && fills.nLiquidation == fullResult.liquidations,
+		CHECK(fills.nClose == fullResult.cycles - fullResult.liquidations && fills.nLiquidation == fullResult.liquidations,
 		      "one close per closed position, one liquidation per liquidation");
 		CHECK(fills.nOpen + fills.nClose + fills.nReduce == fullResult.orders, "one fill per executed order");
 		CHECK(fills.nCandles >= nCandles - 2 && fills.nCandles <= nCandles, "one call per closed candle");

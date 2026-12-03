@@ -38,10 +38,11 @@ CSimExchange::CSimExchange(const ExchangeRules& rules_, double dInitialCapital):
 	bLiquidation(true),
 	dFundingRate(0),
 	dFundingMultiplier(1),
-	nFundingSlot(-1),
+	nFundingTime(-1),
 	bLiquidated(false),
 	nTime(0),
 	dPrice(0),
+	dPrevPrice(0),
 	bLimitThrough(true),
 	dLimitTick(0),
 	nNextOrderId(1),
@@ -255,9 +256,12 @@ bool CSimExchange::LoadFunding(const std::string& strFile, std::string& strError
 		if(nTimeRow <= 0 || !ToDouble(strRate, dRate))
 			continue;
 
-		vFunding.emplace_back(nTimeRow / FUNDING_PERIOD, dRate);
+		//settlements fall on the hour: a few seconds of difference in the file are removed
+		vFunding.emplace_back((nTimeRow + 1800) / 3600 * 3600, dRate);
 	}
 	std::sort(vFunding.begin(), vFunding.end());
+	vFunding.erase(std::unique(vFunding.begin(), vFunding.end(),
+	                           [](const auto& a, const auto& b){ return a.first == b.first; }), vFunding.end());
 
 	if(vFunding.empty())
 	{
@@ -275,38 +279,60 @@ bool CSimExchange::SetOrderLog(const std::string& strFile, bool bAppend)
 	return static_cast<bool>(orderLog);
 }
 
-double CSimExchange::_FundingRate(long long nSlot) const
+void CSimExchange::_FundingRates(long long nFrom, long long nTo, std::vector<double>& vRates) const
 {
-	const auto it = std::lower_bound(vFunding.begin(), vFunding.end(), std::make_pair(nSlot, -1e300));
-	if(it != vFunding.end() && it->first == nSlot)
-		return it->second * dFundingMultiplier;
-	return dFundingRate * dFundingMultiplier;
+	vRates.clear();
+	auto it = std::lower_bound(vFunding.begin(), vFunding.end(), std::make_pair(nFrom + 1, -1e300));
+	long long nSlot = (nFrom / FUNDING_PERIOD + 1) * FUNDING_PERIOD;
+	while(true)
+	{
+		const bool bHistory = it != vFunding.end() && it->first <= nTo;
+		if(bHistory && it->first <= nSlot)
+		{
+			if(it->first == nSlot)
+				nSlot += FUNDING_PERIOD;
+			vRates.push_back(it->second);
+			++it;
+		}
+		else if(nSlot <= nTo)
+		{
+			vRates.push_back(dFundingRate);
+			nSlot += FUNDING_PERIOD;
+		}
+		else
+		{
+			return;
+		}
+	}
 }
 
 void CSimExchange::ApplyFunding(long long nCandleTime, double dMark)
 {
-	const long long nSlot = nCandleTime / FUNDING_PERIOD;
-
-	//first slot seen, no position or slot already counted: only the slot is recorded
-	if(nFundingSlot < 0 || !AnyOpen() || nSlot <= nFundingSlot)
-	{
-		if(nSlot > nFundingSlot)
-			nFundingSlot = nSlot;
+	//first candle seen or no position: only the time is recorded
+	const long long nFrom = nFundingTime;
+	nFundingTime = std::max(nFundingTime, nCandleTime);
+	if(nFrom < 0 || !AnyOpen() || nCandleTime <= nFrom)
 		return;
-	}
+
+	//more than one settlement if candles are missing in the data or are longer than the interval
+	_FundingRates(nFrom, nCandleTime, vDueRates);
+	if(vDueRates.empty())
+		return;
 
 	for(Position& p : vPositions)
 	{
 		if(!p.bOpen || p.dQty <= 0)
 			continue;
 
-		//every slot crossed (more than one if hours are missing in the data); positive rate:
-		//the long pays, the short receives
+		//positive rate: the long pays, the short receives. The multiplier is a stress test: it
+		//never increases what is received
 		double dPaid = 0;
-		for(long long s = nFundingSlot + 1; s <= nSlot; s++)
-			dPaid += p.dQty * dMark * _FundingRate(s);
-		if(p.eSide == PositionSide::Short)
-			dPaid = -dPaid;
+		for(double dRate : vDueRates)
+		{
+			const double dSigned = p.eSide == PositionSide::Short ? -dRate : dRate;
+			const double dFactor = dSigned > 0 ? dFundingMultiplier : std::min(1.0, dFundingMultiplier);
+			dPaid += p.dQty * dMark * (dSigned * dFactor);
+		}
 
 		account.dWallet -= dPaid;
 		p.dFundingPaid  += dPaid;
@@ -316,15 +342,15 @@ void CSimExchange::ApplyFunding(long long nCandleTime, double dMark)
 		if(_Isolated())
 			p.dMargin = std::max(0.0, p.dMargin - dPaid);
 	}
-	nFundingSlot = nSlot;
 
 	_Update();
 }
 
 bool CSimExchange::Refresh(long long nNewTime, double dNewPrice)
 {
-	nTime  = nNewTime;
-	dPrice = dNewPrice;
+	nTime      = nNewTime;
+	dPrevPrice = dPrice;
+	dPrice     = dNewPrice;
 
 	//first the orders reached, then the liquidation with the positions updated
 	_CheckOrders();
@@ -389,6 +415,8 @@ void CSimExchange::_Liquidate(PositionSide eSide)
 	p = Position();
 	p.eSide = eSide;
 	stats.nLiquidations++;
+	//the margin left already has the funding inside
+	_CountClosed(before, before.dFundingPaid - before.dMargin);
 	bLiquidated = true;
 
 	OrderResult r;
@@ -433,7 +461,7 @@ void CSimExchange::_LiquidateCross()
 			return _CrossHedgeUnsafe();
 		return AnyOpen() && _Unsafe(_OpenPosition());
 	};
-	//forced reduction at market (at the current price, taker fee): it does not count as a close
+	//forced reduction at market (at the current price, taker fee)
 	auto forced = [this](PositionSide eSide, double dQty)
 	{
 		Position& p = _Pos(eSide);
@@ -448,6 +476,7 @@ void CSimExchange::_LiquidateCross()
 		stats.nPartialLiquidations++;
 		if(dQty >= p.dQty - 1e-12)
 		{
+			_CountClosed(before, dPnL - dFee);
 			p = Position();
 			p.eSide = eSide;
 		}
@@ -539,6 +568,7 @@ void CSimExchange::_LiquidateCross()
 		p = Position();
 		p.eSide = eSide;
 		stats.nLiquidations++;
+		stats.nClosed++;		//the whole balance is lost: never in profit
 
 		OrderResult r;
 		r.bOk        = true;
@@ -890,10 +920,7 @@ OrderResult CSimExchange::_ApplyClose(PositionSide eSide, double dFill, double d
 	stats.dFeesPaid    += dFee;
 	stats.dRealizedPnL += dPnL;
 	stats.nOrders++;
-	stats.nClosed++;
-	const double dTotalPnL = position.dRealizedPnL + dPnL;
-	if(dTotalPnL - dFee - position.dFeesPaid - position.dFundingPaid > 0)
-		stats.nWins++;
+	_CountClosed(position, dPnL - dFee);
 
 	position = Position();
 	position.eSide = eSide;
@@ -928,6 +955,14 @@ OrderResult CSimExchange::_ApplyClose(PositionSide eSide, double dFill, double d
 	r.eType      = eType;
 	r.dFeeRate   = dFeeRate;
 	return r;
+}
+
+//a position closed completely; dLastNet = result of the last part, net of its fee
+void CSimExchange::_CountClosed(const Position& closed, double dLastNet)
+{
+	stats.nClosed++;
+	if(closed.dRealizedPnL + dLastNet - closed.dFeesPaid - closed.dFundingPaid > 0)
+		stats.nWins++;
 }
 
 //no position is left: the cycle is over. The position given carries the fees and funding of
@@ -984,7 +1019,7 @@ CSimExchange::Snapshot CSimExchange::GetSnapshot() const
 	s.dWallet       = account.dWallet;
 	s.position      = vPositions[0];
 	s.shortPosition = vPositions[1];
-	s.nFundingSlot  = nFundingSlot;
+	s.nFundingTime  = nFundingTime;
 	s.stats         = stats;
 	s.vOrders       = vOrders;
 	s.nNextOrderId  = nNextOrderId;
@@ -1005,7 +1040,7 @@ void CSimExchange::Restore(const Snapshot& s)
 		std::swap(vPositions[0], vPositions[1]);
 	vPositions[0].eSide = PositionSide::Long;
 	vPositions[1].eSide = PositionSide::Short;
-	nFundingSlot    = s.nFundingSlot;
+	nFundingTime    = s.nFundingTime;
 	stats           = s.stats;
 	vOrders         = s.vOrders;
 	nNextOrderId    = s.nNextOrderId;
@@ -1321,15 +1356,25 @@ bool CSimExchange::_Triggered(const LimitOrder& order) const
 //market with the taker fee
 void CSimExchange::_CheckOrders()
 {
-	for(size_t i = 0; i < vOrders.size(); )
+	//a fill changes margin and positions: after each one the orders are checked again
+	while(true)
 	{
-		const LimitOrder order = vOrders[i];
-		if(!_Triggered(order) || (order.eSide == OrderSide::Close && !_Pos(order.ePositionSide).bOpen))
+		//of the orders reached, the first met by the price on its way (at the same price, the oldest)
+		size_t nNext = vOrders.size();
+		for(size_t i = 0; i < vOrders.size(); i++)
 		{
-			++i;
-			continue;
+			const LimitOrder& o = vOrders[i];
+			if(!_Triggered(o) || (o.eSide == OrderSide::Close && !_Pos(o.ePositionSide).bOpen))
+				continue;
+			if(nNext == vOrders.size() || (dPrice < dPrevPrice ? o.dPrice > vOrders[nNext].dPrice
+			                                                  : dPrice > dPrevPrice && o.dPrice < vOrders[nNext].dPrice))
+				nNext = i;
 		}
-		vOrders.erase(vOrders.begin() + static_cast<long>(i));
+		if(nNext == vOrders.size())
+			break;
+
+		const LimitOrder order = vOrders[nNext];
+		vOrders.erase(vOrders.begin() + static_cast<long>(nNext));
 		nOrdersVersion++;
 		const double dWalletBefore = account.dWallet;
 		nFillOrderId = order.nId;
@@ -1409,7 +1454,6 @@ void CSimExchange::_CheckOrders()
 		fill.ePositionSide = order.ePositionSide;
 		vFills.push_back(fill);
 		nFillOrderId = 0;
-		i = 0;		//a fill changes margin and positions: check again from the start
 	}
 	_Update();
 }

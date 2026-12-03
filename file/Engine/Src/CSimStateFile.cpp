@@ -101,7 +101,7 @@ bool CSimStateFile::Save(const std::string& strFile, const SimState& s, std::str
 	    << "time = "          << s.exchange.nTime        << "\n"
 	    << "price = "         << s.exchange.dPrice       << "\n"
 	    << "wallet = "        << s.exchange.dWallet      << "\n"
-	    << "funding_slot = "  << s.exchange.nFundingSlot << "\n"
+	    << "funding_time = "  << s.exchange.nFundingTime << "\n"
 	    << "\n[" STATE_POSITION "]\n"
 	    << "open = "          << (p.bOpen ? 1 : 0)  << "\n"
 	    << "side = "          << (p.eSide == PositionSide::Short ? "short" : "long") << "\n"
@@ -210,7 +210,17 @@ bool CSimStateFile::Load(const std::string& strFile, SimState& s, std::string& s
 	in.Get(STATE_ACCOUNT, "time", s.exchange.nTime);
 	in.Get(STATE_ACCOUNT, "price", s.exchange.dPrice);
 	in.Get(STATE_ACCOUNT, "wallet", s.exchange.dWallet);
-	in.Get(STATE_ACCOUNT, "funding_slot", s.exchange.nFundingSlot);
+	if(in.Has(STATE_ACCOUNT, "funding_time"))
+	{
+		in.Get(STATE_ACCOUNT, "funding_time", s.exchange.nFundingTime);
+	}
+	else
+	{
+		//states saved before 2.3: number of the 8-hour slot
+		long long nSlot = -1;
+		in.Get(STATE_ACCOUNT, "funding_slot", nSlot);
+		s.exchange.nFundingTime = nSlot < 0 ? -1 : nSlot * 8 * 3600;
+	}
 
 	in.Get(STATE_POSITION, "open", p.bOpen);
 	in.Get(STATE_POSITION, "qty", p.dQty);

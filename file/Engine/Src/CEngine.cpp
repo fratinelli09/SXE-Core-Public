@@ -169,7 +169,7 @@ bool CEngine::Setup(const CSettings& settings, const EngineOptions& options)
 	            (settings.sim.nLiquidation ? "on" : "off") + ", funding " +
 	            (pExchange->FundingCount() ? "from history (" + std::to_string(pExchange->FundingCount()) + " values), elsewhere " : std::string()) +
 	            Num(settings.sim.dFundingRate * 100, 4) + "% every 8 hours" +
-	            (settings.sim.dFundingMultiplier != 1 ? ", funding multiplied x" + Num(settings.sim.dFundingMultiplier, 2) : std::string()) +
+	            (settings.sim.dFundingMultiplier != 1 ? ", funding paid multiplied x" + Num(settings.sim.dFundingMultiplier, 2) : std::string()) +
 	            ", slippage " + Num(settings.exchange.dSlippage * 100, 4) + "%, maintenance margin " +
 	            std::to_string(settings.exchange.vMaintenanceTiers.size()) + " tiers (" +
 	            Num(settings.exchange.dMaintenanceMargin * 100, 2) + "% up to " +

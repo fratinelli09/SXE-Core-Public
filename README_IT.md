@@ -19,7 +19,7 @@ print(f"rendimento {r.return_pct:+.2f}%, drawdown massimo {r.max_drawdown_pct:.2
 ```
 
 Pacchetto Windows pronto all'uso in ogni [release](https://github.com/fratinelli09/SXE-Core-Public/releases/latest).
-53 test nella CI su Linux arm64 e Windows x64. Versione 2.2.1 (modifiche in
+53 test nella CI su Linux arm64 e Windows x64. Versione 2.3.0 (modifiche in
 [CHANGELOG](CHANGELOG.md), in inglese) - [English version](README.md)
 
 La strategia è compilata come libreria separata (`.so` su Linux, `.dll` su Windows) e non sa
@@ -28,7 +28,7 @@ Il motore la carica all'avvio, ne controlla l'interfaccia, le passa i dati del m
 dopo passo ed esegue i suoi ordini su un exchange simulato che riproduce le regole di uno
 vero: posizioni long e short (one-way o hedge), ordini a mercato, limite e stop, chiusure
 parziali, commissioni taker e maker, slippage, margine isolated/crossed, margine di
-mantenimento a scaglioni, funding ogni 8 ore e liquidazione.
+mantenimento a scaglioni, funding e liquidazione.
 
 
 ## Punti di forza
@@ -61,8 +61,10 @@ Sul modello di Bitget BTCUSDT perpetuo, tutto configurabile.
 - margine di mantenimento a scaglioni progressivi (ogni fascia della posizione paga il tasso
   del suo scaglione) e calcolo del prezzo di liquidazione scaglione per scaglione, anche con
   long e short insieme in crossed
-- funding ogni 8 ore da un file storico, con un tasso di riserva e un moltiplicatore per le
-  prove di stress: con il tasso positivo il long paga e lo short incassa
+- funding agli orari di un file storico (ogni 8, 4, 2 o 1 ore), con un tasso di riserva ogni 8
+  ore e un moltiplicatore di quanto si paga per le prove di stress: con il tasso positivo il
+  long paga e lo short incassa
+- gli ordini raggiunti dallo stesso prezzo si eseguono nell'ordine in cui il prezzo li incontra
 - liquidazione: in isolated si perde il margine della posizione e si continua; in crossed
   prima si compensano long e short (hedge) e si scende di uno scaglione alla volta, e solo se
   non basta si perde il conto e la simulazione si ferma
@@ -71,6 +73,8 @@ Sul modello di Bitget BTCUSDT perpetuo, tutto configurabile.
 Ogni candela viene percorsa come una sequenza di tick (solo chiusura, secondo la direzione,
 prima il minimo o prima il massimo) con tick intermedi facoltativi: ordini e liquidazioni
 avvengono dentro la candela. La strategia vede solo candele chiuse: niente prezzi futuri.
+Se nei dati mancano candele il percorso riparte dalla candela successiva: nessun ordine viene
+eseguito a prezzi che nessuno conosce.
 
 ### Archivio dei cicli
 Un ciclo va dalla prima apertura a quando non resta nessuna posizione aperta (in one-way
@@ -97,10 +101,12 @@ Da Python con `import sxe`: vedi [Usare SXE Core da Python](#usare-sxe-core-da-p
 
 ### Veloce
 Circa 700.000 passi al secondo su un Raspberry Pi 4: due anni di candele da 1 ora con i tick
-dentro la candela girano in 0,2 secondi.
+dentro la candela girano in 0,2 secondi (Template, 439 ordini). Ogni ordine scrive una riga nel
+registro e ogni ciclo sposta dei file: le strategie con molti ordini sono più lente, e così
+Windows, dove aprire un file costa molto di più (la stessa corsa richiede qualche secondo).
 
 ### Testato
-31 test CTest su dati di mercato reali fissi (BTCUSDT 2023-2024) e su candele costruite a
+53 test CTest su dati di mercato reali fissi (BTCUSDT 2023-2024) e su candele costruite a
 mano, eseguiti da GitHub Actions a ogni push su Linux arm64 (GCC 14) e Windows x64 (MSVC), con
 gli stessi riferimenti golden su entrambi.
 
@@ -215,14 +221,14 @@ repository: BTCUSDT 1h, 2023-2024, capitale iniziale 5000 USDT, margine isolato.
 `Target/Bin/SXE` stampa:
 
 ```text
-Simulation finished (end of data) at 2025-01-01 00:00: equity 7183.89 USDT (+43.68% on the
-initial capital), drawdown max -19.42%, closed cycles 219 (in profit 81), liquidations 0,
-orders 439, rejected 0, fees 832.42 USDT, funding 795.75 USDT, last cycle still open
-(archived); 136901 steps in 0.2 s (781833 steps/s)
+Simulation finished (end of data) at 2025-01-01 00:00: equity 7624.45 USDT (+52.49% on the
+initial capital), drawdown max -18.52%, closed cycles 219 (in profit 82), liquidations 0,
+orders 439, rejected 0, fees 856.09 USDT, funding 410.29 USDT, last cycle still open
+(archived); 136901 steps in ...
 ```
 
 Equity e drawdown alla chiusura di ogni ciclo, da `Target/Backup/total_result.txt`
-(il -19.42% qui sopra conta anche le posizioni aperte, tick per tick):
+(il -18.52% qui sopra conta anche le posizioni aperte, tick per tick):
 
 ![Equity e drawdown della strategia Template](docs/equity_template.svg)
 
@@ -534,7 +540,7 @@ funding, 2023-2024) e su poche candele costruite a mano:
 | `limit_touch` | lo stesso con `limit_fill = touch`: eseguito appena toccato |
 | `multirun_golden_template` | più motori nello stesso processo: una corsa completa, una che non scrive file e 4 in parallelo danno gli stessi numeri |
 | `multirun_golden_isolated` | lo stesso con le liquidazioni |
-| `exchange_positions` | l'exchange simulato con valori calcolati a mano: short, inversione in one-way, hedge, prezzi di liquidazione, compensazione e riduzione di scaglione in crossed, chiusure parziali, stop, stato salvato e ricaricato |
+| `exchange_positions` | l'exchange simulato con valori calcolati a mano: short, inversione in one-way, hedge, prezzi di liquidazione, compensazione e riduzione di scaglione in crossed, chiusure parziali, stop, ordine delle esecuzioni, orari e moltiplicatore del funding, buchi e righe sporche nei dati, stato salvato e ricaricato |
 | `api_golden_template`, `api_golden_isolated`, `api_golden_limit` | le stesse corse golden attraverso l'interfaccia C (`libSXE.so` / `SXE.dll`) da un programma scritto in C |
 | `api_checks` | interfaccia C: callback (anche esecuzioni e candele), candele dalla memoria, opzioni senza file, configurazione senza file, arresto, tutti i codici di errore |
 | `python_golden_template`, `python_golden_isolated`, `python_golden_limit` | le stesse corse golden da Python (`sxe.py`) |

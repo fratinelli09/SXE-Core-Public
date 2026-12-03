@@ -32,9 +32,11 @@
 //  - when a position is completely closed its open close orders are cancelled
 //  - available margin: balance - isolated margins, or equity - value / leverage of the
 //    cross positions; minus what the opening orders reserved
-//  - funding every 8 hours (00:00, 08:00, 16:00 UTC) on the value of the position, from the
-//    history or with the fixed rate: with a positive rate the long pays and the short receives.
-//    In isolated it goes through the margin of the position
+//  - orders reached by the same price are filled in the order in which the price meets them
+//    (moving down the highest first, moving up the lowest first)
+//  - funding on the value of the position at the times of the history (every 8, 4, 2 or 1 hours);
+//    at 00:00, 08:00 and 16:00 UTC the fixed rate where the history has no value. With a positive
+//    rate the long pays and the short receives. In isolated it goes through the margin of the position
 //  - maintenance margin in progressive tiers (as Bitget since 10/11/2025): each band of the
 //    value of the position pays the rate of its tier; in cross hedge the side with the higher
 //    value counts
@@ -51,7 +53,7 @@ public:
 	{
 		long long nOrders       = 0;	//orders executed (openings, increases, reductions, closes)
 		long long nRejected     = 0;
-		long long nClosed       = 0;	//positions closed completely by an order
+		long long nClosed       = 0;	//positions closed completely, by an order or by a liquidation
 		long long nWins         = 0;	//closed with a net gain (fees and funding included)
 		long long nLiquidations = 0;
 		double    dFeesPaid     = 0;
@@ -74,7 +76,7 @@ public:
 		double    dWallet       = 0;
 		Position  position;				//long (or the only position in one-way)
 		Position  shortPosition;		//short
-		long long nFundingSlot  = -1;
+		long long nFundingTime  = -1;	//funding settled up to this time, -1 = none yet
 		Stats     stats;
 		std::vector<LimitOrder> vOrders;	//open orders
 		long long nNextOrderId  = 1;
@@ -86,7 +88,8 @@ public:
 	CSimExchange(const ExchangeRules& rules, double dInitialCapital);
 
 	//bLiquidation = 0/1 ([SIMULATION] liquidation); dFundingRate used where the history is missing;
-	//dFundingMultiplier multiplies every funding (2 = twice as much paid at every settlement)
+	//dFundingMultiplier multiplies the funding paid (2 = twice as much at every settlement); the
+	//funding received is never increased (above 1 it stays as it is, below 1 it is reduced too)
 	void SetSimRules(bool bLiquidation, double dFundingRate, double dFundingMultiplier);
 	//bThrough: limit_fill = through (the price must go through the limit by dTickStep) or touch
 	void SetLimitRules(bool bThrough, double dTickStep);
@@ -102,7 +105,7 @@ public:
 	//The file is opened at every order: at the end of the cycle the engine moves it to the backup
 	bool SetOrderLog(const std::string& strFile, bool bAppend);
 
-	//before the first tick of every candle: pays the funding slots crossed
+	//before the first tick of every candle: the settlements since the previous candle
 	void ApplyFunding(long long nCandleTime, double dMark);
 
 	//new price: orders reached, then the liquidation
@@ -169,7 +172,8 @@ private:
 	double _PnL(const Position& p, double dAt) const;
 	double _LiquidationPrice(const Position& p) const;
 	double _CrossHedgeLiquidationPrice() const;
-	double _FundingRate(long long nSlot) const;
+	void _CountClosed(const Position& closed, double dLastNet);	//closed positions and those in profit
+	void _FundingRates(long long nFrom, long long nTo, std::vector<double>& vRates) const;	//settlements in (nFrom, nTo]
 	bool _Unsafe(const Position& p) const;		//a single position: collateral + PnL <= maintenance + fee
 	bool _CrossHedgeUnsafe() const;
 	void _CheckLiquidation();
@@ -203,16 +207,18 @@ private:
 	Position      vPositions[2];				//[0] long, [1] short
 	Stats         stats;
 	std::vector<std::pair<double, double>> vTiers;
-	std::vector<std::pair<long long, double>> vFunding;	//(8-hour slot, rate)
+	std::vector<std::pair<long long, double>> vFunding;	//(settlement time, rate), one per time
+	std::vector<double> vDueRates;				//settlements of the current candle
 	std::string   strOrderLog;
 
 	bool      bLiquidation;
 	double    dFundingRate;
 	double    dFundingMultiplier;
-	long long nFundingSlot;
+	long long nFundingTime;
 	bool      bLiquidated;
 	long long nTime;
 	double    dPrice;
+	double    dPrevPrice;				//price of the previous step: direction of the movement
 
 	bool      bLimitThrough;
 	double    dLimitTick;

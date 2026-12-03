@@ -138,9 +138,9 @@ typedef struct sxe_result
     double      final_equity;
     double      return_pct;
     double      max_drawdown_pct;   /* <= 0 */
-    int64_t     cycles;             /* positions closed by the strategy */
-    int64_t     wins;
-    int64_t     liquidations;
+    int64_t     cycles;             /* positions closed, liquidations included (since 2.3) */
+    int64_t     wins;               /* of cycles, those with a net gain */
+    int64_t     liquidations;       /* of cycles, those liquidated */
     int64_t     orders;
     int64_t     rejected;
     double      fees;

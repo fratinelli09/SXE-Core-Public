@@ -101,4 +101,4 @@ CYCLE;OPEN;CLOSE;CAPITAL_START;CAPITAL_END;GROWTH%;DRAWDOWN%;MAX_LEVERAGE;BUYS;E
 100;2024-12-05 03:18;2024-12-16 00:12;34355.80;35077.03;2.10;-18.92;1.50;1;103351.38;103351.38;105435.63;62.47;255.70;strategy;long
 101;2024-12-16 00:14;2024-12-16 18:27;35077.03;36046.34;2.76;-3.43;1.50;1;105676.40;105676.40;107771.51;63.77;10.09;strategy;long
 102;2024-12-16 18:32;2025-01-01 00:00;36046.34;28749.84;-20.24;-23.04;1.50;1;107632.47;107632.47;93576.00;32.44;202.08;open at end of simulation;long
-# Simulation finished (end of data) at 2025-01-01 00:00: equity 28749.84 USDT (+475.00% on the initial capital), drawdown max -54.79%, closed cycles 100 (in profit 100), liquidations 1, orders 202, rejected 0, fees 3148.48 USDT, funding 5841.60 USDT, last cycle still open (archived)
+# Simulation finished (end of data) at 2025-01-01 00:00: equity 28749.84 USDT (+475.00% on the initial capital), drawdown max -54.79%, closed cycles 101 (in profit 100), liquidations 1, orders 202, rejected 0, fees 3148.48 USDT, funding 5841.60 USDT, last cycle still open (archived)

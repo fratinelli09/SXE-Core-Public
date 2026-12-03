@@ -19,7 +19,9 @@
 //   intrabar 2: always open -> low -> high -> close (low first)
 //   intrabar 3: always open -> high -> low -> close (high first)
 // between two distant points intermediate ticks are added every tick_step (fraction of the
-// price), starting from the close of the previous candle.
+// price), starting from the close of the previous candle. If candles are missing in between
+// (a gap) the path restarts from the first price of the new candle: the prices inside the gap
+// are not known and no order can be filled at them.
 // The ticks are spread over the duration of the candle; the last one (the close) falls at
 // the end of the candle and is the step in which lastCandle becomes the candle itself.
 //
@@ -31,8 +33,8 @@
 struct CandleSeries
 {
 	std::vector<Candle> vCandles;
-	long long nInterval    = 0;		//duration of a candle in seconds (from the first two rows)
-	size_t    nSkippedRows = 0;
+	long long nInterval    = 0;		//duration of a candle in seconds (the most frequent distance between rows)
+	size_t    nSkippedRows = 0;		//rows not readable or with the high below the low
 	size_t    nGaps        = 0;		//intervals between two candles longer than nInterval (missing data)
 };
 

@@ -74,7 +74,7 @@ def main() -> int:
     check(len(progress) == full.steps // 1000 and
           all(b.step > a.step for a, b in zip(progress, progress[1:])) and
           all(p.drawdown_pct <= 0 and p.equity > 0 for p in progress), "progress every 1000 steps, values consistent")
-    check(len(cycles) == full.cycles + full.liquidations + int(full.open_at_end) and cycles == full.cycle_list,
+    check(len(cycles) == full.cycles + int(full.open_at_end) and cycles == full.cycle_list,
           "cycle callback and cycle_list: every closed cycle, liquidation and open cycle at the end")
     check(isinstance(full.first_time, datetime) and full.first_time.tzinfo == timezone.utc and
           all(c.close_time >= c.open_time for c in full.cycle_list), "times as datetime in UTC")
