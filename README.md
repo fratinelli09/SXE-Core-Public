@@ -115,7 +115,7 @@ the same golden references on both.
        +-------------+       +---------------------------------------+
        |  Data feed  | ----> |  Engine (single thread), every step:  |
        |  ticks in   |       |    1. next tick                       |
-       |  the candle |       |    2. funding every 8 hours           |
+       |  the candle |       |    2. funding, when it is due         |
        +-------------+       |    3. exchange: equity, liquidation   |
                              |    4. strategy.Run(ctx)               |
                              |    5. archive closed cycles, state    |
@@ -578,9 +578,10 @@ SXE_UPDATE_GOLDEN=1 ctest --test-dir CMakeWork -R golden
 
 ## Public and private edition
 
-This repository is the public edition of SXE Core. Since 2.2.0 it has the same engine as the
-author's private edition: the same simulator, the same strategy interfaces (C++ and C), the same
-C and Python interfaces and the same results. Fixes to the simulator land in both editions.
+This repository is the public edition of SXE Core. The author's private edition is built on top
+of this engine: the same simulator, the same strategy interfaces (C++ and C), the same C and
+Python interfaces and the same results. Fixes to the simulator are made here and then merged
+into the private edition.
 The private edition adds the parameter tuning, the periodic deposit (a fixed amount added to the
 balance every day, week or month) and the author's own strategies. For information about the private edition see [Contact](#contact).
 

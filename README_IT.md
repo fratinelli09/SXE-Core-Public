@@ -120,7 +120,7 @@ gli stessi riferimenti golden su entrambi.
        +-------------+       +---------------------------------------+
        |  Data feed  | ----> |  Motore (thread unico), a ogni passo: |
        |  tick dentro|       |    1. prossimo tick                   |
-       |  la candela |       |    2. funding ogni 8 ore              |
+       |  la candela |       |    2. funding, quando è dovuto        |
        +-------------+       |    3. exchange: equity, liquidazione  |
                              |    4. strategia.Run(ctx)              |
                              |    5. archivio cicli chiusi, stato    |
@@ -589,10 +589,10 @@ SXE_UPDATE_GOLDEN=1 ctest --test-dir CMakeWork -R golden
 
 ## Versione pubblica e versione privata
 
-Questo repository è la versione pubblica di SXE Core. Dalla 2.2.0 ha lo stesso motore della
-versione privata dell'autore: lo stesso simulatore, le stesse interfacce per le strategie (C++
-e C), le stesse interfacce C e Python e gli stessi risultati. Le correzioni del simulatore
-vanno in entrambe. La versione privata aggiunge il tuning dei parametri, il versamento
+Questo repository è la versione pubblica di SXE Core. La versione privata dell'autore è costruita
+sopra questo motore: lo stesso simulatore, le stesse interfacce per le strategie (C++ e C), le
+stesse interfacce C e Python e gli stessi risultati. Le correzioni del simulatore si fanno qui e
+poi si portano nella versione privata. La versione privata aggiunge il tuning dei parametri, il versamento
 periodico (una cifra fissa aggiunta al saldo ogni giorno, settimana o mese) e le strategie
 dell'autore. Per informazioni sulla versione privata vedi
 [Contatti](#contatti).
