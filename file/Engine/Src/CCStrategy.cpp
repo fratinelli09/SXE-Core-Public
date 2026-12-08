@@ -72,6 +72,7 @@ namespace
 		c.qty_step           = r.dQtyStep;
 		c.min_qty            = r.dMinQty;
 		c.min_notional       = r.dMinNotional;
+		c.market             = r.eMarket == Market::Spot ? SXE_MARKET_SPOT : SXE_MARKET_FUTURES;
 		return c;
 	}
 

@@ -19,7 +19,7 @@ print(f"rendimento {r.return_pct:+.2f}%, drawdown massimo {r.max_drawdown_pct:.2
 ```
 
 Pacchetto Windows pronto all'uso in ogni [release](https://github.com/fratinelli09/SXE-Core-Public/releases/latest).
-53 test nella CI su Linux arm64 e Windows x64. Versione 2.3.0 (modifiche in
+59 test nella CI su Linux arm64 e Windows x64. Versione 3.0.0 (modifiche in
 [CHANGELOG](CHANGELOG.md), in inglese) - [English version](README.md)
 
 La strategia è compilata come libreria separata (`.so` su Linux, `.dll` su Windows) e non sa
@@ -28,7 +28,8 @@ Il motore la carica all'avvio, ne controlla l'interfaccia, le passa i dati del m
 dopo passo ed esegue i suoi ordini su un exchange simulato che riproduce le regole di uno
 vero: posizioni long e short (one-way o hedge), ordini a mercato, limite e stop, chiusure
 parziali, commissioni taker e maker, slippage, margine isolated/crossed, margine di
-mantenimento a scaglioni, funding e liquidazione.
+mantenimento a scaglioni, funding e liquidazione. Oppure il mercato spot: le monete comprate
+con gli USDT posseduti, senza leva, short, funding e liquidazione.
 
 
 ## Punti di forza
@@ -69,6 +70,19 @@ Sul modello di Bitget BTCUSDT perpetuo, tutto configurabile.
   prima si compensano long e short (hedge) e si scende di uno scaglione alla volta, e solo se
   non basta si perde il conto e la simulazione si ferma
 
+### Mercato spot
+`[EXCHANGE] market = spot` simula il mercato spot dello stesso simbolo, per le strategie che
+accumulano la moneta (DCA, acquisti periodici) senza prestiti.
+
+- un acquisto costa per intero i suoi USDT: la leva chiesta dalla strategia è ignorata (il motore
+  lo segnala una volta) e non si compra oltre gli USDT disponibili, commissione compresa
+- una vendita vende le monete possedute, al massimo tutte: niente short (una vendita senza
+  monete o un `LimitSell` sono rifiutati con il motivo)
+- niente funding e niente liquidazione: un crollo abbassa il valore delle monete, non le toglie
+- stessi ordini, commissioni (in USDT), slippage, passo della quantità e valore minimo dei futures
+- l'equity è gli USDT più le monete al prezzo corrente; la strategia legge il mercato in
+  `ExchangeRules::eMarket` (C: `sxe_rules.market`)
+
 ### Percorso del prezzo dentro la candela
 Ogni candela viene percorsa come una sequenza di tick (solo chiusura, secondo la direzione,
 prima il minimo o prima il massimo) con tick intermedi facoltativi: ordini e liquidazioni
@@ -106,7 +120,7 @@ registro e ogni ciclo sposta dei file: le strategie con molti ordini sono più l
 Windows, dove aprire un file costa molto di più (la stessa corsa richiede qualche secondo).
 
 ### Testato
-53 test CTest su dati di mercato reali fissi (BTCUSDT 2023-2024) e su candele costruite a
+59 test CTest su dati di mercato reali fissi (BTCUSDT 2023-2024) e su candele costruite a
 mano, eseguiti da GitHub Actions a ogni push su Linux arm64 (GCC 14) e Windows x64 (MSVC), con
 gli stessi riferimenti golden su entrambi.
 
@@ -153,11 +167,11 @@ arrivano nel contesto; gli ordini passano da `ctx.orders`, in modo sincrono:
 | Ordine | Significato |
 |---|---|
 | `MarketBuy(usdt, leva)` | acquisto a mercato: apre o aumenta il long (one-way: prima riduce uno short aperto) |
-| `MarketSell(usdt, leva)` | vendita a mercato: apre o aumenta lo short |
+| `MarketSell(usdt, leva)` | vendita a mercato: apre o aumenta lo short (spot: vende le monete possedute) |
 | `Close()` | chiude tutte le posizioni aperte a mercato |
 | `ClosePosition(lato)`, `Reduce(lato, qty)` | chiude la posizione di un lato, o una sua parte (reduce-only) |
 | `LimitBuy(prezzo, usdt, leva)` | acquisto limite sotto il mercato (commissione maker) |
-| `LimitSell(prezzo, usdt, leva)` | vendita limite sopra il mercato (apre o aumenta lo short) |
+| `LimitSell(prezzo, usdt, leva)` | vendita limite sopra il mercato (apre o aumenta lo short; non sullo spot) |
 | `LimitClose(prezzo)` | chiusura limite di tutta la posizione: sopra il mercato per un long, sotto per uno short |
 | `LimitReduce(lato, prezzo, qty)` | chiusura limite di una parte della posizione (take profit parziale) |
 | `StopClose(lato, trigger, qty)` | stop loss o take profit: al trigger chiude a mercato (qty 0 = tutta) |
@@ -322,7 +336,7 @@ Una strategia che salva un suo stato (per esempio accanto al suo `.ini`) lo rica
 e una strategia: una libreria che esporta `sxe_strategy_api_version`, `sxe_strategy_create`,
 `_info`, `_load_config`, `_init`, `_step`, `_term`, `_error` e `_destroy` viene caricata come
 una strategia C++. Le serve solo quell'header (installato in `Target/Include`, `SXE::Strategy`
-con `find_package(SXE 2.2)`), non collega il motore e si compila con qualsiasi compilatore
+con `find_package(SXE 3.0)`), non collega il motore e si compila con qualsiasi compilatore
 (MSVC, MinGW, clang, gcc) o si scrive in qualsiasi linguaggio che esporti funzioni C. Gli
 ordini passano dalle funzioni di `sxe_host` durante `sxe_strategy_step()`, con gli stessi
 esiti di `ctx.orders`. Anche la strategia dei test è scritta in C
@@ -386,7 +400,7 @@ Con CMake, la build installa anche un pacchetto: `Target/Include/sxe.h` e
 CMake lo usa con:
 
 ```cmake
-find_package(SXE 2.2 REQUIRED)       # cmake -DCMAKE_PREFIX_PATH=<percorso>/Target ...
+find_package(SXE 3.0 REQUIRED)       # cmake -DCMAKE_PREFIX_PATH=<percorso>/Target ...
 add_executable(main main.c)
 target_link_libraries(main PRIVATE SXE::SXE)
 ```
@@ -493,7 +507,7 @@ I test fanno girare i riferimenti golden anche da Python (`file/Tests/Python`).
 | `[ENGINE]` | modalità (SIM), simbolo |
 | `[STRATEGY]` | libreria della strategia e suo file di configurazione |
 | `[PATH]` | cartelle Log, Backup e dati storici |
-| `[EXCHANGE]` | modalità di margine, modalità delle posizioni (one-way o hedge), commissioni taker e maker, slippage, scaglioni del margine di mantenimento, passo della quantità, valore minimo dell'ordine |
+| `[EXCHANGE]` | mercato (futures o spot), modalità di margine, modalità delle posizioni (one-way o hedge), commissioni taker e maker, slippage, scaglioni del margine di mantenimento, passo della quantità, valore minimo dell'ordine |
 | `[SIMULATION]` | periodo, capitale iniziale, file dei prezzi e del funding, funding di riserva e moltiplicatore, percorso dentro la candela, quando si esegue un ordine limite, liquidazione sì/no, ripresa, file di stato e degli ordini |
 | `[LOG]` | messaggi info / warning / error / riga sul terminale |
 
@@ -509,7 +523,7 @@ I test fanno girare i riferimenti golden anche da Python (`file/Tests/Python`).
 
 ## Test
 
-`./comp_All.sh test` lancia 53 test su dati reali fissi (`file/Tests/Data`: BTCUSDT 1h e
+`./comp_All.sh test` lancia 59 test su dati reali fissi (`file/Tests/Data`: BTCUSDT 1h e
 funding, 2023-2024) e su poche candele costruite a mano:
 
 | Test | Verifica |
@@ -538,9 +552,12 @@ funding, 2023-2024) e su poche candele costruite a mano:
 | `resume_hedge` | lo stesso in hedge con ordini limite e stop aperti su tutti e due i lati |
 | `limit_through` | candele costruite a mano: un limite solo toccato non viene eseguito, uno superato di un tick sì al suo prezzo con la commissione maker |
 | `limit_touch` | lo stesso con `limit_fill = touch`: eseguito appena toccato |
+| `golden_spot_simpledca`, `golden_spot_limit` | la strategia SimpleDca e la strategia di test con i limiti sul mercato spot |
+| `spot_leverage`, `spot_no_short` | spot: la leva chiesta è segnalata ed eseguita a 1; una vendita senza monete è rifiutata |
+| `config_spot_crossed`, `config_bad_market` | spot con margine crossed o modalità hedge, e un mercato sconosciuto, sono errori di configurazione |
 | `multirun_golden_template` | più motori nello stesso processo: una corsa completa, una che non scrive file e 4 in parallelo danno gli stessi numeri |
 | `multirun_golden_isolated` | lo stesso con le liquidazioni |
-| `exchange_positions` | l'exchange simulato con valori calcolati a mano: short, inversione in one-way, hedge, prezzi di liquidazione, compensazione e riduzione di scaglione in crossed, chiusure parziali, stop, ordine delle esecuzioni, orari e moltiplicatore del funding, buchi e righe sporche nei dati, stato salvato e ricaricato |
+| `exchange_positions` | l'exchange simulato con valori calcolati a mano: mercato spot (acquisto e vendita, tutti gli USDT, acquisto limite, niente short, funding o liquidazione), short, inversione in one-way, hedge, prezzi di liquidazione, compensazione e riduzione di scaglione in crossed, chiusure parziali, stop, ordine delle esecuzioni, orari e moltiplicatore del funding, buchi e righe sporche nei dati, stato salvato e ricaricato |
 | `api_golden_template`, `api_golden_isolated`, `api_golden_limit` | le stesse corse golden attraverso l'interfaccia C (`libSXE.so` / `SXE.dll`) da un programma scritto in C |
 | `api_checks` | interfaccia C: callback (anche esecuzioni e candele), candele dalla memoria, opzioni senza file, configurazione senza file, arresto, tutti i codici di errore |
 | `python_golden_template`, `python_golden_isolated`, `python_golden_limit` | le stesse corse golden da Python (`sxe.py`) |

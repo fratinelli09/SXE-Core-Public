@@ -1,5 +1,5 @@
 /*
- * sxe_strategy.h - C contract between SXE Core and a strategy (SXE Core 2.2)
+ * sxe_strategy.h - C contract between SXE Core and a strategy (SXE Core 3.0)
  *
  * A strategy is a shared library (Windows: lib<Name>.dll, Linux: lib<Name>.so). Besides the C++
  * strategies (CStrategyBase, SXE_EXPORT_STRATEGY), the engine loads libraries that export the C
@@ -56,8 +56,9 @@
 extern "C" {
 #endif
 
-/* version of this contract: the engine refuses a library built with another one */
-#define SXE_STRATEGY_API_VERSION 1
+/* version of this contract: the engine refuses a library built with another one
+   (2 since SXE Core 3.0: sxe_rules.market) */
+#define SXE_STRATEGY_API_VERSION 2
 
 /* names of the functions, for the loaders */
 #define SXE_STRATEGY_SYMBOL_VERSION     "sxe_strategy_api_version"
@@ -96,6 +97,13 @@ extern "C" {
 
 #define SXE_MARGIN_CROSSED  0
 #define SXE_MARGIN_ISOLATED 1
+
+/* sxe_rules.market: what is simulated ([EXCHANGE] market). On the spot market the strategy buys
+   the coins with the USDT held and sells them back: no leverage (asked, it is ignored: the USDT
+   given is the cost), no short (a sell only gives back what is held; a sell limit is refused),
+   no funding, no liquidation; margin_mode is ISOLATED and position_mode ONE_WAY */
+#define SXE_MARKET_FUTURES  0
+#define SXE_MARKET_SPOT     1
 
 #define SXE_POSITIONS_ONE_WAY 0
 #define SXE_POSITIONS_HEDGE   1
@@ -194,6 +202,7 @@ typedef struct sxe_rules
     double qty_step;
     double min_qty;
     double min_notional;        /* USDT */
+    int    market;              /* SXE_MARKET_ (since SXE Core 3.0) */
 } sxe_rules;
 
 typedef struct sxe_info

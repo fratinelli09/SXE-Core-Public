@@ -6,6 +6,39 @@ The strategy interface has its own number (`SXE_API_VERSION` in `file/SDK/Strate
 the engine refuses strategies built for a different one.
 
 
+## 3.0.0 - 2026-12-08
+
+The spot market. Strategy interface 5 (`SXE_API_VERSION`) and C strategy contract 2
+(`SXE_STRATEGY_API_VERSION`): strategies are rebuilt. The C interface for programs does not
+change (`SXE_C_API_VERSION` 1), but the CMake package is version 3: programs and strategies
+built with `find_package(SXE 2.x)` ask for `find_package(SXE 3.0)`. Every golden reference of 2.3.0 is identical to the bit:
+futures simulate as before.
+
+- **`[EXCHANGE] market = spot`** simulates the spot market of the symbol: the coins bought with
+  the USDT held. `futures` (the default) is the market of the previous versions.
+  - A buy costs its USDT in full: the leverage asked by the strategy is filled at 1, and the
+    engine says so once in `log.txt` ("Spot market: the strategy asks for leverage 3.00, the
+    orders are filled at 1"). Nothing is bought beyond the USDT available, fee included.
+  - A sell sells the coins held, at most all of them, and never opens a short: a market sell
+    with nothing held and a `LimitSell` are rejected ("spot: nothing to sell", "spot: a sell
+    limit would open a short position"). `Close`, `Reduce`, `LimitClose`, `LimitReduce` and
+    `StopClose` work as on futures.
+  - No funding (`funding_rate` and the funding file are ignored) and no liquidation: a crash
+    lowers the value of the coins, it does not take them. Maintenance margin and liquidation
+    price are 0.
+  - The account: `dAvailable` is the USDT held (minus those reserved by open buy limits),
+    `dEquity` the USDT plus the coins at the current price, the position margin what the coins
+    cost. Fees are paid in USDT; a refused buy says "insufficient USDT available".
+  - `margin_mode = crossed` and `position_mode = hedge` are configuration errors with
+    `market = spot`, like an unknown market.
+- **The strategy knows the market**: `ExchangeRules::eMarket` (`Market::Futures`,
+  `Market::Spot`) in C++, `sxe_rules.market` (`SXE_MARKET_FUTURES`, `SXE_MARKET_SPOT`) in C.
+- New tests: golden runs of SimpleDca and of the limit test strategy on spot
+  (`golden_spot_simpledca`, `golden_spot_limit`), the leverage warning and the rejected short
+  (`spot_leverage`, `spot_no_short`), the configuration errors (`config_spot_crossed`,
+  `config_bad_market`), and exchange tests with values calculated by hand (`SpotBuySell`,
+  `SpotNoShort`, `SpotNoFundingNoLiquidation`, `SpotAllCash`, `SpotLimitBuy`). 59 tests.
+
 ## 2.3.0 - 2026-12-03
 
 Fidelity of the simulation. The strategy interface and the C interface do not change.

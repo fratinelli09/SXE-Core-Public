@@ -140,6 +140,7 @@ bool CEngine::Setup(const CSettings& settings, const EngineOptions& options)
 	rules.dQtyStep           = settings.exchange.dQtyStep;
 	rules.dMinQty            = settings.exchange.dMinQty;
 	rules.dMinNotional       = settings.exchange.dMinNotional;
+	rules.eMarket            = settings.exchange.strMarket == CFG_MARKET_SPOT ? Market::Spot : Market::Futures;
 
 	dInitialCapital   = settings.sim.dInitialCapital;
 	dMinNotional      = settings.exchange.dMinNotional;
@@ -164,16 +165,20 @@ bool CEngine::Setup(const CSettings& settings, const EngineOptions& options)
 	            (settings.sim.strLimitFill == CFG_LIMIT_FILL_THROUGH
 	                 ? "when the price goes through the limit by " + Num(settings.sim.dTickStep * 100, 2) + "%"
 	                 : std::string("when the price touches the limit")) + ")");
-	logger.Info("Simulated exchange: margin " + settings.exchange.strMarginMode + ", positions " +
-	            settings.exchange.strPositionMode + ", liquidation " +
-	            (settings.sim.nLiquidation ? "on" : "off") + ", funding " +
-	            (pExchange->FundingCount() ? "from history (" + std::to_string(pExchange->FundingCount()) + " values), elsewhere " : std::string()) +
-	            Num(settings.sim.dFundingRate * 100, 4) + "% every 8 hours" +
-	            (settings.sim.dFundingMultiplier != 1 ? ", funding paid multiplied x" + Num(settings.sim.dFundingMultiplier, 2) : std::string()) +
-	            ", slippage " + Num(settings.exchange.dSlippage * 100, 4) + "%, maintenance margin " +
-	            std::to_string(settings.exchange.vMaintenanceTiers.size()) + " tiers (" +
-	            Num(settings.exchange.dMaintenanceMargin * 100, 2) + "% up to " +
-	            Num(settings.exchange.vMaintenanceTiers.empty() ? 0 : settings.exchange.vMaintenanceTiers.front().first, 0) + " USDT)");
+	if(rules.eMarket == Market::Spot)
+		logger.Info("Simulated exchange: spot market (the coins bought with the USDT held: no leverage, no short, "
+		            "no funding, no liquidation), slippage " + Num(settings.exchange.dSlippage * 100, 4) + "%");
+	else
+		logger.Info("Simulated exchange: margin " + settings.exchange.strMarginMode + ", positions " +
+		            settings.exchange.strPositionMode + ", liquidation " +
+		            (settings.sim.nLiquidation ? "on" : "off") + ", funding " +
+		            (pExchange->FundingCount() ? "from history (" + std::to_string(pExchange->FundingCount()) + " values), elsewhere " : std::string()) +
+		            Num(settings.sim.dFundingRate * 100, 4) + "% every 8 hours" +
+		            (settings.sim.dFundingMultiplier != 1 ? ", funding paid multiplied x" + Num(settings.sim.dFundingMultiplier, 2) : std::string()) +
+		            ", slippage " + Num(settings.exchange.dSlippage * 100, 4) + "%, maintenance margin " +
+		            std::to_string(settings.exchange.vMaintenanceTiers.size()) + " tiers (" +
+		            Num(settings.exchange.dMaintenanceMargin * 100, 2) + "% up to " +
+		            Num(settings.exchange.vMaintenanceTiers.empty() ? 0 : settings.exchange.vMaintenanceTiers.front().first, 0) + " USDT)");
 
 	if(options.bOrderLog && !pExchange->SetOrderLog(settings.sim.strOrderLog, settings.sim.nResume != 0))
 	{
@@ -661,13 +666,24 @@ OrderResult CEngine::COrderRouter::_After(const OrderResult& r)
 	return r;
 }
 
+void CEngine::COrderRouter::_SpotLeverage(double dLeverage)
+{
+	if(bLeverageWarned || !(dLeverage > 1) || engine.pExchange->GetRules().eMarket != Market::Spot)
+		return;
+	bLeverageWarned = true;
+	engine.logger.Warning("Spot market: the strategy asks for leverage " + Num(dLeverage, 2) +
+	                      ", the orders are filled at 1 (the USDT given is the cost of the coins)");
+}
+
 OrderResult CEngine::COrderRouter::MarketBuy(double dUsdt, double dLeverage)
 {
+	_SpotLeverage(dLeverage);
 	return _After(engine.pExchange->MarketBuy(dUsdt, dLeverage));
 }
 
 OrderResult CEngine::COrderRouter::MarketSell(double dUsdt, double dLeverage)
 {
+	_SpotLeverage(dLeverage);
 	return _After(engine.pExchange->MarketSell(dUsdt, dLeverage));
 }
 
@@ -688,6 +704,7 @@ OrderResult CEngine::COrderRouter::Reduce(PositionSide eSide, double dQty)
 
 OrderResult CEngine::COrderRouter::LimitBuy(double dPrice, double dUsdt, double dLeverage)
 {
+	_SpotLeverage(dLeverage);
 	return _After(engine.pExchange->LimitBuy(dPrice, dUsdt, dLeverage));
 }
 

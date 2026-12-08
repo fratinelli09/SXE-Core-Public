@@ -39,13 +39,14 @@ set(SIMPLEDCA_CONFIG  ${CMAKE_SOURCE_DIR}/Target/Config/SimpleDca.ini)
 # sxe_test_config(<name> LIBRARY .. FOLDER .. STRATEGY_CONFIG .. [DIR ..] [RESUME 0|1]
 #                 [INTRABAR n] [MARGIN isolated|crossed] [END_DATE YYYY-MM-DD]
 #                 [SLIPPAGE x] [FUNDING_MULT x] [TIERS "limit:rate, ..."] [CAPITAL x] [LIQUIDATION 0|1]
-#                 [DATA_FILE file] [LIMIT_FILL through|touch] [POSITION_MODE one_way|hedge])
+#                 [DATA_FILE file] [LIMIT_FILL through|touch] [POSITION_MODE one_way|hedge]
+#                 [MARKET futures|spot])
 # defaults = rules the references were created with: slippage 0.02%, funding x1,
 # maintenance margin 0.4% on the whole position, capital 5000
 # generates CMakeWork/file/Tests/<name>.ini; DIR = Log and Backup folder (default <name>)
 #----------------------------------------------------------
 function(sxe_test_config NAME)
-    cmake_parse_arguments(ARG "" "LIBRARY;FOLDER;STRATEGY_CONFIG;DIR;RESUME;INTRABAR;MARGIN;END_DATE;SLIPPAGE;FUNDING_MULT;TIERS;CAPITAL;LIQUIDATION;DATA_FILE;LIMIT_FILL;POSITION_MODE" "" ${ARGN})
+    cmake_parse_arguments(ARG "" "LIBRARY;FOLDER;STRATEGY_CONFIG;DIR;RESUME;INTRABAR;MARGIN;END_DATE;SLIPPAGE;FUNDING_MULT;TIERS;CAPITAL;LIQUIDATION;DATA_FILE;LIMIT_FILL;POSITION_MODE;MARKET" "" ${ARGN})
     set(T_NAME            ${NAME})
     set(T_LIBRARY         ${ARG_LIBRARY})
     set(T_STRATEGY_FOLDER ${ARG_FOLDER})
@@ -63,7 +64,8 @@ function(sxe_test_config NAME)
     set(T_DATA_FILE       BTCUSDT_1h_2023_2024.csv)
     set(T_LIMIT_FILL      through)
     set(T_POSITION_MODE   one_way)
-    foreach(OPT SLIPPAGE FUNDING_MULT TIERS CAPITAL LIQUIDATION DATA_FILE LIMIT_FILL POSITION_MODE)
+    set(T_MARKET          futures)
+    foreach(OPT SLIPPAGE FUNDING_MULT TIERS CAPITAL LIQUIDATION DATA_FILE LIMIT_FILL POSITION_MODE MARKET)
         if(DEFINED ARG_${OPT})
             set(T_${OPT} "${ARG_${OPT}}")
         endif()
@@ -168,6 +170,28 @@ add_test(NAME config_line_too_long COMMAND SXE ${TEST_DIR}/config_line_too_long.
 set_tests_properties(config_line_too_long PROPERTIES PASS_REGULAR_EXPRESSION "Line 14 of .* is too long: at most 4094 characters")
 unset(T_DATA_DIR)
 
+# spot: no margin and no short, so a cross margin or a hedge in the configuration is an error;
+# a strategy that asks for leverage is warned once (the orders are filled at 1); a short is refused
+sxe_test_config(config_spot_crossed LIBRARY TestStrategy FOLDER ${TEST_DIR}
+                STRATEGY_CONFIG ${TEST_DIR}/TestStrategy_lev3.ini MARKET spot MARGIN crossed POSITION_MODE hedge)
+add_test(NAME config_spot_crossed COMMAND SXE ${TEST_DIR}/config_spot_crossed.ini)
+set_tests_properties(config_spot_crossed PROPERTIES
+    PASS_REGULAR_EXPRESSION "margin_mode = crossed is not possible with .EXCHANGE. market = spot.*position_mode = hedge is not possible")
+sxe_test_config(config_bad_market LIBRARY TestStrategy FOLDER ${TEST_DIR}
+                STRATEGY_CONFIG ${TEST_DIR}/TestStrategy_lev3.ini MARKET options)
+add_test(NAME config_bad_market COMMAND SXE ${TEST_DIR}/config_bad_market.ini)
+set_tests_properties(config_bad_market PROPERTIES PASS_REGULAR_EXPRESSION "market = 'options' is not valid")
+sxe_test_config(spot_leverage LIBRARY TestStrategy FOLDER ${TEST_DIR}
+                STRATEGY_CONFIG ${TEST_DIR}/TestStrategy_lev3.ini MARKET spot END_DATE 2023-01-31)
+add_test(NAME spot_leverage COMMAND ${CMAKE_COMMAND} -DMODE=LOG_HAS -DSXE=$<TARGET_FILE:SXE>
+         -DCONFIG=${TEST_DIR}/spot_leverage.ini -DDIR=${TEST_DIR}/spot_leverage
+         "-DPATTERN=Spot market: the strategy asks for leverage 3.00, the orders are filled at 1" -P ${SXE_TEST_SCRIPT})
+sxe_test_config(spot_no_short LIBRARY TestStrategy FOLDER ${TEST_DIR}
+                STRATEGY_CONFIG ${TEST_DIR}/TestStrategy_short.ini MARKET spot END_DATE 2023-01-31)
+add_test(NAME spot_no_short COMMAND ${CMAKE_COMMAND} -DMODE=LOG_HAS -DSXE=$<TARGET_FILE:SXE>
+         -DCONFIG=${TEST_DIR}/spot_no_short.ini -DDIR=${TEST_DIR}/spot_no_short
+         "-DPATTERN=spot: nothing to sell" -P ${SXE_TEST_SCRIPT})
+
 #--- 2. results identical to the references ---------------------------------
 # Template, path following the candle direction
 sxe_test_config(golden_template LIBRARY Template FOLDER ${TEMPLATE_DIR} STRATEGY_CONFIG ${TEMPLATE_CONFIG})
@@ -227,9 +251,19 @@ string(REPLACE "leverage    = 1" "leverage    = 3" TEMPLATE_TEXT "${TEMPLATE_TEX
 file(WRITE ${TEST_DIR}/Template_both.ini "${TEMPLATE_TEXT}")
 sxe_test_config(golden_template_both LIBRARY Template FOLDER ${TEMPLATE_DIR} STRATEGY_CONFIG ${TEST_DIR}/Template_both.ini)
 
+# spot market: the coins bought with the USDT held. SimpleDca at leverage 1 (safety orders, take
+# profit), the test strategy with limit buys and limit closes; no funding, no liquidation
+file(READ ${SIMPLEDCA_CONFIG} SIMPLEDCA_TEXT)
+string(REGEX REPLACE "leverage *= *[0-9.]+" "leverage = 1" SIMPLEDCA_TEXT "${SIMPLEDCA_TEXT}")
+file(WRITE ${TEST_DIR}/SimpleDca_spot.ini "${SIMPLEDCA_TEXT}")
+sxe_test_config(golden_spot_simpledca LIBRARY SimpleDca FOLDER ${SIMPLEDCA_DIR} STRATEGY_CONFIG ${TEST_DIR}/SimpleDca_spot.ini
+                MARKET spot)
+sxe_test_config(golden_spot_limit LIBRARY TestStrategy FOLDER ${TEST_DIR}
+                STRATEGY_CONFIG ${TEST_DIR}/TestStrategy_limit_small.ini MARKET spot)
+
 foreach(GOLDEN_TEST golden_template golden_isolated golden_crossed golden_low_first golden_high_first golden_bitget golden_limit
                     golden_simpledca golden_short golden_short_crossed golden_short_limit golden_hedge golden_hedge_crossed
-                    golden_hedge_stop golden_template_both)
+                    golden_hedge_stop golden_template_both golden_spot_simpledca golden_spot_limit)
     add_test(NAME ${GOLDEN_TEST}
              COMMAND ${CMAKE_COMMAND} -DMODE=GOLDEN -DSXE=$<TARGET_FILE:SXE>
                      -DCONFIG=${TEST_DIR}/${GOLDEN_TEST}.ini -DDIR=${TEST_DIR}/${GOLDEN_TEST}

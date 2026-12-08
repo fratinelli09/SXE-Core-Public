@@ -3,7 +3,8 @@
 
 #include "Context.h"
 
-#define SXE_API_VERSION 4
+//5 since SXE Core 3.0: ExchangeRules::eMarket (spot or futures)
+#define SXE_API_VERSION 5
 
 enum class RunResult
 {

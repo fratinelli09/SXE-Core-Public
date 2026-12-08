@@ -6,7 +6,16 @@
 #include "IExchange.h"
 
 //=============================
-// Simulated exchange (USDT-M perpetual contract of one symbol, Bitget rules)
+// Simulated exchange of one symbol, Bitget rules: a USDT-M perpetual contract (rules.eMarket
+// Futures) or the spot market (Spot)
+//
+//  - spot: the coins are bought with the USDT held and sold back. Always one-way and leverage 1
+//    (a leverage asked is ignored): the USDT spent is the cost of the coins, a buy needs it all
+//    (plus the fee), there is no short (a sell reduces or closes what is held, never more; a sell
+//    limit is refused: LimitClose and LimitReduce sell), no funding, no maintenance margin, no
+//    liquidation. Fees are paid in USDT (taker on market orders and stops, maker on limits)
+//
+// The rest describes the futures; on the spot market the same rules with the limits above:
 //
 //  - position mode (ExchangeRules::ePositionMode):
 //      one-way: one direction at a time. An opposite order reduces the position and, if it is
@@ -166,6 +175,9 @@ private:
 	//the open position when there is only one (the long if there are two)
 	const Position& _OpenPosition() const { return vPositions[0].bOpen ? vPositions[0] : vPositions[1]; }
 	bool _Isolated() const { return rules.eMarginMode == MarginMode::Isolated; }
+	bool _Spot() const { return rules.eMarket == Market::Spot; }
+	//why a buy is refused for lack of money, in the words of the market
+	const char* _NoMoney() const { return _Spot() ? "insufficient USDT available" : "insufficient available margin"; }
 
 	void _Update();								//equity, available, PnL and liquidation prices at the current price
 	double _Collateral(const Position& p) const;

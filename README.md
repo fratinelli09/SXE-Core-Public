@@ -1,7 +1,7 @@
 # SXE Core - Strategy eXecution Engine
 
 A C++17 engine that runs trading strategies as plug-in libraries, with a realistic simulator
-of USDT-margined perpetual futures. Run it as a program, or embed it from C++, C, Python or
+of USDT-margined perpetual futures and of the spot market. Run it as a program, or embed it from C++, C, Python or
 CMake, on Linux and Windows.
 
 ![Equity and drawdown of a leveraged DCA bot, BTCUSDT 2023-2024](docs/case_study/equity.svg)
@@ -19,7 +19,7 @@ print(f"return {r.return_pct:+.2f}%, max drawdown {r.max_drawdown_pct:.2f}%")
 ```
 
 Windows package ready to run in every [release](https://github.com/fratinelli09/SXE-Core-Public/releases/latest).
-53 tests in CI on Linux arm64 and Windows x64. Version 2.3.0 ([CHANGELOG](CHANGELOG.md)) -
+59 tests in CI on Linux arm64 and Windows x64. Version 3.0.0 ([CHANGELOG](CHANGELOG.md)) -
 [Italian version](README_IT.md)
 
 The strategy is compiled as a separate shared library (`.so` on Linux, `.dll` on Windows)
@@ -27,7 +27,8 @@ and knows nothing about where its prices come from. The engine loads it at runti
 its interface, feeds it market data step by step and executes its orders on a simulated
 exchange that reproduces the rules of a real one: long and short positions (one-way or hedge),
 market, limit and stop orders, partial closes, taker and maker fees, slippage, isolated/cross
-margin, tiered maintenance margin, funding and liquidation.
+margin, tiered maintenance margin, funding and liquidation. Or the spot market: the coins
+bought with the USDT held, with no leverage, no short, no funding and no liquidation.
 
 
 ## Highlights
@@ -65,6 +66,19 @@ Modelled on Bitget BTCUSDT perpetual, all values configurable.
   and short (hedge) and steps the position down one tier at a time, and only if that is not
   enough loses the account and stops
 
+### Spot market
+`[EXCHANGE] market = spot` simulates the spot market of the same symbol, for strategies that
+accumulate the coin (DCA, periodic purchases) without borrowing.
+
+- a buy costs its USDT in full: the leverage asked by the strategy is ignored (the engine warns
+  once) and nothing is bought beyond the USDT available, fee included
+- a sell sells the coins held, at most all of them: no short (a sell with nothing held or a
+  `LimitSell` is rejected with the reason)
+- no funding and no liquidation: a crash lowers the value of the coins, it does not take them
+- the same orders, fees (fee in USDT), slippage, quantity step and minimum notional as futures
+- the equity is the USDT plus the coins at the current price; the strategy reads the market in
+  `ExchangeRules::eMarket` (C: `sxe_rules.market`)
+
 ### Intra-candle price path
 Each candle is walked as a sequence of ticks (close only, by candle direction, low first or
 high first) with optional intermediate ticks, so orders and liquidations happen inside the
@@ -101,7 +115,7 @@ order log and every cycle moves files: strategies with many orders are slower, a
 Windows, where opening a file costs much more (the same run takes a few seconds).
 
 ### Tested
-53 CTest tests on fixed real market data (BTCUSDT 2023-2024) and on hand-made candles,
+59 CTest tests on fixed real market data (BTCUSDT 2023-2024) and on hand-made candles,
 run by GitHub Actions on every push on Linux arm64 (GCC 14) and Windows x64 (MSVC), with
 the same golden references on both.
 
@@ -148,11 +162,11 @@ synchronously:
 | Order | Meaning |
 |---|---|
 | `MarketBuy(usdt, leverage)` | buy at market: opens or increases the long (one-way: first reduces an open short) |
-| `MarketSell(usdt, leverage)` | sell at market: opens or increases the short |
+| `MarketSell(usdt, leverage)` | sell at market: opens or increases the short (spot: sells the coins held) |
 | `Close()` | close every open position at market |
 | `ClosePosition(side)`, `Reduce(side, qty)` | close the position of one side, or a part of it (reduce-only) |
 | `LimitBuy(price, usdt, leverage)` | buy limit below the market (maker fee when filled) |
-| `LimitSell(price, usdt, leverage)` | sell limit above the market (opens or increases the short) |
+| `LimitSell(price, usdt, leverage)` | sell limit above the market (opens or increases the short; not on spot) |
 | `LimitClose(price)` | close limit of the whole position: above the market for a long, below for a short |
 | `LimitReduce(side, price, qty)` | close limit of a part of a position (partial take profit) |
 | `StopClose(side, trigger, qty)` | stop loss or take profit: at the trigger it closes at market (qty 0 = all) |
@@ -316,7 +330,7 @@ is false the run starts from scratch and any state left by a previous run must b
 and a strategy: a library that exports `sxe_strategy_api_version`, `sxe_strategy_create`,
 `_info`, `_load_config`, `_init`, `_step`, `_term`, `_error` and `_destroy` is loaded like a C++
 strategy. It needs only that header (installed in `Target/Include`, `SXE::Strategy` with
-`find_package(SXE 2.2)`), does not link the engine and can be built with any compiler (MSVC,
+`find_package(SXE 3.0)`), does not link the engine and can be built with any compiler (MSVC,
 MinGW, clang, gcc) or written in any language that exports C functions. Orders go through the
 functions of `sxe_host` during `sxe_strategy_step()`, with the same results as `ctx.orders`.
 The test strategy is written in C too (`file/Tests/TestStrategy/TestStrategyC.c`) and gives
@@ -378,7 +392,7 @@ With CMake, the build also installs a package: `Target/Include/sxe.h` and
 project uses it with:
 
 ```cmake
-find_package(SXE 2.2 REQUIRED)       # cmake -DCMAKE_PREFIX_PATH=<path>/Target ...
+find_package(SXE 3.0 REQUIRED)       # cmake -DCMAKE_PREFIX_PATH=<path>/Target ...
 add_executable(main main.c)
 target_link_libraries(main PRIVATE SXE::SXE)
 ```
@@ -483,7 +497,7 @@ The tests run the golden references from Python too (`file/Tests/Python`).
 | `[ENGINE]` | mode (SIM), symbol |
 | `[STRATEGY]` | strategy library and its configuration file |
 | `[PATH]` | Log, Backup and historical data folders |
-| `[EXCHANGE]` | margin mode, position mode (one-way or hedge), taker and maker fees, slippage, maintenance margin tiers, quantity step, minimum notional |
+| `[EXCHANGE]` | market (futures or spot), margin mode, position mode (one-way or hedge), taker and maker fees, slippage, maintenance margin tiers, quantity step, minimum notional |
 | `[SIMULATION]` | date range, initial capital, data and funding files, funding fallback and multiplier, intra-candle path, when a limit order is filled, liquidation on/off, resume, state and order log files |
 | `[LOG]` | info / warning / error / console output |
 
@@ -499,7 +513,7 @@ The tests run the golden references from Python too (`file/Tests/Python`).
 
 ## Tests
 
-`./comp_All.sh test` runs 53 tests on fixed real data (`file/Tests/Data`: BTCUSDT 1h and
+`./comp_All.sh test` runs 59 tests on fixed real data (`file/Tests/Data`: BTCUSDT 1h and
 funding, 2023-2024) and on a few hand-made candles:
 
 | Test | Checks |
@@ -528,9 +542,12 @@ funding, 2023-2024) and on a few hand-made candles:
 | `resume_hedge` | the same in hedge with limit and stop orders open on both sides |
 | `limit_through` | hand-made candles: a limit only touched is not filled, one gone through by a tick is filled at its price with the maker fee |
 | `limit_touch` | the same with `limit_fill = touch`: filled as soon as it is touched |
+| `golden_spot_simpledca`, `golden_spot_limit` | the SimpleDca strategy and the limit test strategy on the spot market |
+| `spot_leverage`, `spot_no_short` | spot: the leverage asked is reported and filled at 1; a sell with nothing held is rejected |
+| `config_spot_crossed`, `config_bad_market` | spot with cross margin or hedge mode, and an unknown market, are configuration errors |
 | `multirun_golden_template` | several engines in one process: a full run, a run that writes no files and 4 runs in parallel give the same numbers |
 | `multirun_golden_isolated` | the same with liquidations |
-| `exchange_positions` | the simulated exchange with values calculated by hand: short, one-way reversal, hedge, liquidation prices, cross offset and tier reduction, partial closes, stops, order of the fills, funding times and multiplier, gaps and dirty rows in the data, state saved and reloaded |
+| `exchange_positions` | the simulated exchange with values calculated by hand: spot market (buy and sell, all the USDT, buy limit, no short, funding or liquidation), short, one-way reversal, hedge, liquidation prices, cross offset and tier reduction, partial closes, stops, order of the fills, funding times and multiplier, gaps and dirty rows in the data, state saved and reloaded |
 | `api_golden_template`, `api_golden_isolated`, `api_golden_limit` | the same golden runs through the C interface (`libSXE.so` / `SXE.dll`) from a program written in C |
 | `api_checks` | C interface: callbacks (also fills and candles), candles from memory, options without files, configuration without files, stop, every error code |
 | `python_golden_template`, `python_golden_isolated`, `python_golden_limit` | the same golden runs from Python (`sxe.py`) |

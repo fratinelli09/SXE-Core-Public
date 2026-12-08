@@ -35,7 +35,8 @@ The engine.
   (`ExchangeEvent`).
 - `CSimExchange`: simulated exchange (long and short, one-way and hedge, isolated and cross,
   market, limit and stop orders, reductions, taker and maker fees, slippage, tiered maintenance
-  margin, funding at the times of the history, tiered liquidation).
+  margin, funding at the times of the history, tiered liquidation; the spot market: leverage 1,
+  no short, no funding, no liquidation).
 
 ### DataFeed/ -> libDataFeed.so
 - `IDataFeed`: where prices come from.

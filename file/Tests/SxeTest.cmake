@@ -17,6 +17,9 @@
 #       (in the regular expressions the field separator ';' is written '|')
 #   MODE=BENCH   SXE CONFIG DIR
 #       full simulation, prints the steps per second (never fails because of speed).
+#   MODE=LOG_HAS SXE CONFIG DIR PATTERN
+#       simulation from scratch; a log of the run (log.txt and error.txt, also those moved to the
+#       backup of the cycles) must contain a line matching PATTERN
 #==========================================================
 cmake_minimum_required(VERSION 3.16)
 
@@ -115,6 +118,18 @@ if(MODE STREQUAL "GOLDEN")
     endif()
     list(LENGTH vCycles nCycles)
     message(STATUS "Identical to the reference (${nCycles} rows)")
+
+elseif(MODE STREQUAL "LOG_HAS")
+    run_sxe("${CONFIG}" "${DIR}" TRUE)
+    file(GLOB_RECURSE vLogs "${DIR}/*log.txt" "${DIR}/*error.txt")
+    foreach(strLog IN LISTS vLogs)
+        file(STRINGS "${strLog}" vFound REGEX "${PATTERN}")
+        if(vFound)
+            message(STATUS "Found in ${strLog}")
+            return()
+        endif()
+    endforeach()
+    message(FATAL_ERROR "No log of ${DIR} has a line matching: ${PATTERN}")
 
 elseif(MODE STREQUAL "RESUME")
     run_sxe("${CONFIG_FULL}" "${DIR_FULL}" TRUE)

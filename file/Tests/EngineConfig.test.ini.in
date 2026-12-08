@@ -14,6 +14,7 @@ backup = @T_DIR@/Backup
 data   = @T_DATA_DIR@
 
 [EXCHANGE]
+market             = @T_MARKET@
 margin_mode        = @T_MARGIN@
 position_mode      = @T_POSITION_MODE@
 fee_taker          = 0.0006

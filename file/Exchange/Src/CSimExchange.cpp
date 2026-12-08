@@ -52,14 +52,22 @@ CSimExchange::CSimExchange(const ExchangeRules& rules_, double dInitialCapital):
 	nFillOrderId(0)
 {
 	vPositions[1].eSide = PositionSide::Short;
+	//spot: the coins are held as an isolated long at leverage 1, one position at a time
+	if(_Spot())
+	{
+		rules.eMarginMode        = MarginMode::Isolated;
+		rules.ePositionMode      = PositionMode::OneWay;
+		rules.dMaintenanceMargin = 0;
+	}
 	account.dWallet = dInitialCapital;
 	_Update();
 }
 
 void CSimExchange::SetSimRules(bool bLiquidation_, double dFundingRate_, double dFundingMultiplier_)
 {
-	bLiquidation       = bLiquidation_;
-	dFundingRate       = dFundingRate_;
+	//spot: nothing is borrowed, so there is neither funding nor liquidation
+	bLiquidation       = bLiquidation_ && !_Spot();
+	dFundingRate       = _Spot() ? 0.0 : dFundingRate_;
 	dFundingMultiplier = dFundingMultiplier_;
 }
 
@@ -71,7 +79,10 @@ void CSimExchange::SetLimitRules(bool bThrough, double dTickStep)
 
 void CSimExchange::SetMaintenanceTiers(const std::vector<std::pair<double, double>>& vNewTiers)
 {
-	vTiers = vNewTiers;
+	if(_Spot())
+		vTiers.clear();
+	else
+		vTiers = vNewTiers;
 	_Update();
 }
 
@@ -85,6 +96,8 @@ const Position& CSimExchange::GetPosition() const
 
 double CSimExchange::MaintenanceMargin(double dNotional) const
 {
+	if(_Spot())
+		return 0;
 	if(vTiers.empty())
 		return dNotional * rules.dMaintenanceMargin;
 
@@ -116,7 +129,7 @@ double CSimExchange::_LiquidationPrice(const Position& p) const
 	//it is solved tier by tier, keeping the solution that falls in its own tier.
 	//Long: collateral + qty*(P - avg); short: collateral + qty*(avg - P)
 	const double dQty = p.dQty;
-	if(dQty <= 0)
+	if(dQty <= 0 || _Spot())
 		return 0;
 
 	const bool bLong = p.eSide == PositionSide::Long;
@@ -311,7 +324,7 @@ void CSimExchange::ApplyFunding(long long nCandleTime, double dMark)
 	//first candle seen or no position: only the time is recorded
 	const long long nFrom = nFundingTime;
 	nFundingTime = std::max(nFundingTime, nCandleTime);
-	if(nFrom < 0 || !AnyOpen() || nCandleTime <= nFrom)
+	if(nFrom < 0 || !AnyOpen() || nCandleTime <= nFrom || _Spot())
 		return;
 
 	//more than one settlement if candles are missing in the data or are longer than the interval
@@ -667,6 +680,13 @@ OrderResult CSimExchange::_MarketOpen(PositionSide eSide, double dUsdt, double d
 		return _Reject("invalid amount");
 	if(!(dLeverage >= 1))
 		return _Reject("invalid leverage");
+	if(_Spot())
+	{
+		//the coins are paid in full; a sell only gives back what is held
+		dLeverage = 1;
+		if(eSide == PositionSide::Short && !vPositions[0].bOpen)
+			return _Reject("spot: nothing to sell (no short positions on the spot market)");
+	}
 
 	const bool bBuy = eSide == PositionSide::Long;
 	double dQty = _RoundQty(dUsdt * dLeverage / dPrice);
@@ -695,7 +715,7 @@ OrderResult CSimExchange::_MarketOpen(PositionSide eSide, double dUsdt, double d
 		double dQtyMax = _RoundQty(dMarginMax * dLeverage / dFill);
 
 		if(dQtyMax <= 0 || dQtyMax + 1e-12 < rules.dMinQty || dQtyMax * dFill < rules.dMinNotional)
-			return _Reject("insufficient available margin");
+			return _Reject(_NoMoney());
 
 		dQty      = dQtyMax;
 		dNotional = dQtyMax * dFill;
@@ -704,7 +724,7 @@ OrderResult CSimExchange::_MarketOpen(PositionSide eSide, double dUsdt, double d
 	}
 
 	if(dNeeded > account.dAvailable + 1e-9)
-		return _Reject("insufficient available margin");
+		return _Reject(_NoMoney());
 
 	return _ApplyOpen(eSide, dQty, dFill, dLeverage, rules.dFeeTaker, OrderType::Market);
 }
@@ -723,7 +743,8 @@ OrderResult CSimExchange::_Execute(PositionSide eSide, double dQty, double dFill
 	const double dOppositeQty = opposite.dQty;
 	OrderResult closed = _ApplyClose(eOther, dFill, dFeeRate, eType, pszReason);
 	const double dRest = _RoundQty(dQty - dOppositeQty);
-	if(dRest <= 0 || dRest + 1e-12 < rules.dMinQty)
+	//spot: a sell larger than what is held sells it all and stops there
+	if(dRest <= 0 || dRest + 1e-12 < rules.dMinQty || _Spot())
 	{
 		_CancelCloseOrders(eOther, "position closed");
 		return closed;
@@ -1162,6 +1183,13 @@ OrderResult CSimExchange::_PlaceOpenLimit(PositionSide eSide, double dLimit, dou
 		return _Reject("invalid amount", OrderType::Limit);
 	if(!(dLeverage >= 1))
 		return _Reject("invalid leverage", OrderType::Limit);
+	if(_Spot())
+	{
+		if(eSide == PositionSide::Short)
+			return _Reject("spot: a sell limit would open a short position; LimitClose or LimitReduce sell what is held",
+			               OrderType::Limit);
+		dLeverage = 1;
+	}
 
 	LimitOrder order;
 	order.eSide         = eSide == PositionSide::Long ? OrderSide::Buy : OrderSide::Sell;
@@ -1176,7 +1204,7 @@ OrderResult CSimExchange::_PlaceOpenLimit(PositionSide eSide, double dLimit, dou
 
 	order.dReserved = order.dQty * dLimit / dLeverage + order.dQty * dLimit * rules.dFeeMaker;
 	if(order.dReserved > account.dAvailable + 1e-9)
-		return _Reject("insufficient available margin", OrderType::Limit);
+		return _Reject(_NoMoney(), OrderType::Limit);
 
 	order.nId   = nNextOrderId++;
 	order.nTime = nTime;
@@ -1280,7 +1308,7 @@ OrderResult CSimExchange::Move(long long nOrderId, double dLimit)
 	if(!strError.empty())
 		return _Reject(strError, moved.eType);
 	if(moved.dReserved - it->dReserved > account.dAvailable + 1e-9)
-		return _Reject("insufficient available margin", moved.eType);
+		return _Reject(_NoMoney(), moved.eType);
 
 	*it = moved;
 	nOrdersVersion++;

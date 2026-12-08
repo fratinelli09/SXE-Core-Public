@@ -1,6 +1,6 @@
 # SXE Core as a CMake package: the C interface (sxe.h, libSXE.so / SXE.dll)
 #
-#     find_package(SXE 2.2 REQUIRED)       # CMAKE_PREFIX_PATH or SXE_DIR: the Target folder
+#     find_package(SXE 3.0 REQUIRED)       # CMAKE_PREFIX_PATH or SXE_DIR: the Target folder
 #     target_link_libraries(<program> PRIVATE SXE::SXE)
 #
 # SXE::Strategy (2.2): only the header of the C contract for strategies (sxe_strategy.h), for a

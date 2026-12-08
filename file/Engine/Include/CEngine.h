@@ -168,7 +168,10 @@ private:
 		void CancelAll() override;
 	private:
 		OrderResult _After(const OrderResult& r);	//events of the exchange and context updated
+		//spot: a leverage above 1 is ignored by the exchange; the log says so once per run
+		void _SpotLeverage(double dLeverage);
 		CEngine& engine;
+		bool     bLeverageWarned = false;
 	};
 
 	bool _Resume(const CSettings& settings);

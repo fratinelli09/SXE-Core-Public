@@ -89,8 +89,8 @@ struct InitContext
 									//open one, long or short; hedge: the long
 	Position      longPosition;		//long position (bOpen = false if there is none)
 	Position      shortPosition;	//short position
-	ExchangeRules rules;			//rules of the contract (EngineConfig.ini [EXCHANGE]): margin,
-									//position mode (one-way or hedge), fees
+	ExchangeRules rules;			//rules of the contract (EngineConfig.ini [EXCHANGE]): market (spot or
+									//futures), margin, position mode (one-way or hedge), fees
 
 	Logger&       log;
 };

@@ -13,6 +13,14 @@ enum class Mode
 	Real
 };
 
+//the market simulated ([EXCHANGE] market)
+enum class Market
+{
+	Futures,		//USDT-M perpetual contract: margin, leverage, long and short, funding, liquidation
+	Spot			//the coin itself: bought with the USDT held and sold back, no leverage, no short,
+					//no funding, no liquidation
+};
+
 enum class MarginMode
 {
 	Crossed,		//the whole account backs the positions
@@ -43,6 +51,8 @@ struct Candle
 	double    dVolume = 0;
 };
 
+//spot: dWallet = the USDT held plus what the coins held cost, dEquity = the USDT plus the coins at
+//the current price, dAvailable = the USDT that can buy (less what the open buy limits reserve)
 struct Account
 {
 	double dWallet    = 0;		//balance: fees and funding already taken off
@@ -50,6 +60,7 @@ struct Account
 	double dAvailable = 0;		//margin available for a new order
 };
 
+//spot: the coins held (always long), dMargin = what they cost, dLeverage = 1, no liquidation price
 struct Position
 {
 	bool   bOpen             = false;
@@ -135,4 +146,5 @@ struct ExchangeRules
 	double     dQtyStep           = 0;	//quantity step
 	double     dMinQty            = 0;	//minimum quantity
 	double     dMinNotional       = 0;	//minimum order value (USDT)
+	Market     eMarket            = Market::Futures;	//spot: margin isolated, one-way and leverage 1 always
 };

@@ -1,6 +1,6 @@
 //=============================
 // Test of the simulated exchange: short, one-way and hedge, cross and isolated, reductions, stops,
-// tiered liquidation, state saving. The expected values are calculated by hand
+// tiered liquidation, state saving, the spot market. The expected values are calculated by hand
 // (formulas in the comments), not taken from the program.
 //=============================
 #include <cmath>
@@ -660,6 +660,150 @@ namespace
 			CHECK(o.eType == OrderType::Stop && o.eSide == OrderSide::Close && o.ePositionSide == PositionSide::Short && o.bAbove && o.bAll);
 		}
 	}
+
+	//spot rules of the tests: taker 0.1%, maker 0.08%, slippage 0.05%; margin and position mode are
+	//given wrong on purpose: the spot market always works isolated and one-way
+	ExchangeRules SpotRules()
+	{
+		ExchangeRules r = Rules(MarginMode::Crossed, PositionMode::Hedge, 0.0005);
+		r.eMarket    = Market::Spot;
+		r.dFeeTaker  = 0.001;
+		r.dFeeMaker  = 0.0008;
+		return r;
+	}
+
+	//spot: a buy costs its USDT in full (the leverage asked is ignored), a sell gives them back with
+	//the gain or the loss; the USDT held are what is available, the equity is USDT + coins at the price
+	void SpotBuySell()
+	{
+		CSimExchange ex(SpotRules(), 10000);
+		CHECK(ex.GetRules().eMarginMode == MarginMode::Isolated && ex.GetRules().ePositionMode == PositionMode::OneWay);
+		ex.Refresh(1000, 100);
+		const OrderResult buy = ex.MarketBuy(1000, 10);				//qty = 1000 * 1 / 100 = 10, not 100
+		CHECK(buy.bOk);
+		NEAR(buy.dQty, 10);
+		NEAR(buy.dFillPrice, 100.05);								//100 * (1 + 0.0005)
+		NEAR(buy.dFee, 10 * 100.05 * 0.001);
+		const Position& p = ex.GetPosition();
+		CHECK(p.bOpen && p.eSide == PositionSide::Long);
+		NEAR(p.dLeverage, 1);
+		NEAR(p.dMargin, 1000.5);									//what the coins cost
+		NEAR(p.dLiquidationPrice, 0);
+		NEAR(ex.GetAccount().dWallet, 10000 - 1.0005);
+		NEAR(ex.GetAccount().dAvailable, 10000 - 1000.5 - 1.0005);	//the USDT left
+		NEAR(ex.GetAccount().dEquity, 10000 - 1000.5 - 1.0005 + 10 * 100);	//USDT + coins at 100
+
+		//a sell of 4 coins at 120: (119.94 - 100.05) * 4 gained, the fee in USDT
+		ex.Refresh(2000, 120);
+		const OrderResult sell = ex.MarketSell(480, 3);				//qty = 480 / 120 = 4
+		CHECK(sell.bOk);
+		NEAR(sell.dQty, 4);
+		NEAR(sell.dFillPrice, 119.94);								//120 * (1 - 0.0005)
+		NEAR(p.dQty, 6);
+		NEAR(p.dMargin, 1000.5 * 0.6);
+		const double dCash = 10000 - 1000.5 - 1.0005 + 4 * 119.94 - 4 * 119.94 * 0.001;
+		NEAR(ex.GetAccount().dAvailable, dCash);
+		NEAR(ex.GetAccount().dEquity, dCash + 6 * 120);
+
+		//a sell larger than what is held sells it all and opens nothing
+		const OrderResult all = ex.MarketSell(100000, 1);
+		CHECK(all.bOk);
+		NEAR(all.dQty, 6);
+		CHECK(!ex.AnyOpen());
+		const double dEnd = dCash + 6 * 119.94 - 6 * 119.94 * 0.001;
+		NEAR(ex.GetAccount().dWallet, dEnd);
+		NEAR(ex.GetAccount().dAvailable, dEnd);
+		CHECK(ex.GetStats().nClosed == 1 && ex.GetStats().nWins == 1);
+
+		const std::vector<ExchangeEvent> v = ex.TakeEvents();
+		CHECK(Count(v, ExchangeEvent::Kind::Open) == 1 && Count(v, ExchangeEvent::Kind::Reduce) == 1 &&
+		      Count(v, ExchangeEvent::Kind::Close) == 1 && Count(v, ExchangeEvent::Kind::Flat) == 1);
+	}
+
+	//spot: no short, neither at market nor with a limit; a stop and a limit close sell what is held
+	void SpotNoShort()
+	{
+		CSimExchange ex(SpotRules(), 10000);
+		ex.Refresh(1000, 100);
+		const OrderResult sell = ex.MarketSell(500, 1);
+		CHECK(!sell.bOk && sell.strError.find("spot: nothing to sell") != std::string::npos);
+		const OrderResult limit = ex.LimitSell(110, 500, 1);
+		CHECK(!limit.bOk && limit.strError.find("spot: a sell limit") != std::string::npos);
+		CHECK(!ex.AnyOpen() && ex.GetOpenOrders().empty());
+
+		CHECK(ex.MarketBuy(1000, 1).bOk);
+		const OrderResult stop = ex.StopClose(PositionSide::Long, 90, 0);
+		CHECK(stop.bOk);
+		const OrderResult take = ex.LimitReduce(PositionSide::Long, 110, 4);
+		CHECK(take.bOk);
+		ex.Refresh(2000, 111);										//the limit at 110 sells 4
+		NEAR(ex.GetPosition().dQty, 6);
+		ex.Refresh(3000, 89);										//the stop sells the other 6 at market
+		CHECK(!ex.AnyOpen());
+		CHECK(!ex.GetPosition(PositionSide::Short).bOpen);
+		CHECK(ex.GetOpenOrders().empty());
+	}
+
+	//spot: nothing is borrowed, so no funding is paid and no crash liquidates the coins
+	void SpotNoFundingNoLiquidation()
+	{
+		CSimExchange ex(SpotRules(), 10000);
+		ex.SetSimRules(true, 0.01, 2);								//1% every 8 hours, liquidation on: ignored
+		ex.SetMaintenanceTiers(Tiers());
+		ex.ApplyFunding(0, 100);
+		ex.Refresh(0, 100);
+		CHECK(ex.MarketBuy(9000, 1).bOk);
+		const double dWallet = ex.GetAccount().dWallet;
+		ex.ApplyFunding(8 * 3600, 100);
+		ex.ApplyFunding(16 * 3600, 100);
+		NEAR(ex.GetAccount().dWallet, dWallet);
+		NEAR(ex.GetStats().dFundingPaid, 0);
+		NEAR(ex.MaintenanceMargin(1e6), 0);
+
+		ex.Refresh(17 * 3600, 0.5);									//-99.5%: the coins are still there
+		CHECK(ex.AnyOpen());
+		CHECK(!ex.TakeLiquidated());
+		CHECK(ex.GetStats().nLiquidations == 0);
+		CHECK(ex.GetAccount().dEquity > 0);
+	}
+
+	//spot: a buy of all the USDT buys what the USDT and its fee allow, no more (nothing borrowed)
+	void SpotAllCash()
+	{
+		CSimExchange ex(SpotRules(), 1000);
+		ex.Refresh(1000, 100);
+		const OrderResult buy = ex.MarketBuy(1000, 5);
+		CHECK(buy.bOk);
+		const double dFill = 100.05;
+		//qty: the most, at the step of 0.001, with qty * fill * (1 + fee) <= 1000
+		const double dQty = std::floor(1000 / (1 + 0.001 * 1.0005) / dFill / 0.001 + 1e-9) * 0.001;
+		NEAR(buy.dQty, dQty);
+		const double dLeft = 1000 - dQty * dFill * (1 + 0.001);
+		NEAR(ex.GetAccount().dAvailable, dLeft);
+		CHECK(dLeft >= 0 && dLeft < 0.001 * dFill * (1 + 0.001) + 1e-9);
+		CHECK(!ex.MarketBuy(10, 1).bOk);							//no USDT left: refused
+	}
+
+	//spot: a buy limit reserves its USDT and fee (leverage ignored) and fills at its price
+	void SpotLimitBuy()
+	{
+		CSimExchange ex(SpotRules(), 1000);
+		ex.SetLimitRules(true, 0.002);
+		ex.Refresh(1000, 100);
+		const OrderResult limit = ex.LimitBuy(90, 450, 3);			//qty = 450 / 90 = 5, not 15
+		CHECK(limit.bOk);
+		NEAR(limit.dQty, 5);
+		NEAR(ex.GetAccount().dAvailable, 1000 - 5 * 90 - 5 * 90 * 0.0008);
+		const OrderResult big = ex.LimitBuy(80, 600, 1);			//600 + fee > what is left: refused
+		CHECK(!big.bOk && big.strError == "insufficient USDT available");
+		ex.Refresh(2000, 89.7);										//through the limit by 0.2%
+		const Position& p = ex.GetPosition();
+		CHECK(p.bOpen);
+		NEAR(p.dQty, 5);
+		NEAR(p.dAvgPrice, 90);
+		NEAR(ex.GetAccount().dWallet, 1000 - 5 * 90 * 0.0008);
+		NEAR(ex.GetAccount().dEquity, 1000 - 5 * 90 * 0.0008 + 5 * (89.7 - 90));
+	}
 }
 
 int main()
@@ -685,6 +829,11 @@ int main()
 	FeedDirtyData();
 	OldStateFunding();
 	StateRoundTrip();
+	SpotBuySell();
+	SpotNoShort();
+	SpotNoFundingNoLiquidation();
+	SpotAllCash();
+	SpotLimitBuy();
 
 	std::printf("%d checks, %d failed\n", nChecks, nFailed);
 	return nFailed == 0 ? 0 : 1;

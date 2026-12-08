@@ -28,6 +28,7 @@
 #define CFG_PATH_DATA                       "data"
 
 #define CFG_EXCHANGE_SECTION                "EXCHANGE"
+#define CFG_EXCHANGE_MARKET                 "market"
 #define CFG_EXCHANGE_MARGIN_MODE            "margin_mode"
 #define CFG_EXCHANGE_POSITION_MODE          "position_mode"
 #define CFG_EXCHANGE_FEE_TAKER              "fee_taker"
@@ -38,6 +39,8 @@
 #define CFG_EXCHANGE_QTY_STEP               "qty_step"
 #define CFG_EXCHANGE_MIN_QTY                "min_qty"
 #define CFG_EXCHANGE_MIN_NOTIONAL           "min_notional"
+#define CFG_MARKET_FUTURES                  "futures"
+#define CFG_MARKET_SPOT                     "spot"
 #define CFG_MARGIN_CROSSED                  "crossed"
 #define CFG_MARGIN_ISOLATED                 "isolated"
 #define CFG_POSITION_ONE_WAY                "one_way"
@@ -135,6 +138,9 @@ public:
 
     struct ExchangeSettings
     {
+        // futures (USDT-M perpetual) or spot: on the spot market margin_mode and position_mode
+        // are not used (isolated and one-way, leverage 1) and there is no funding nor liquidation
+        std::string strMarket          = CFG_MARKET_FUTURES;
         std::string strMarginMode      = CFG_MARGIN_ISOLATED;
         std::string strPositionMode    = CFG_POSITION_ONE_WAY;
         double      dFeeTaker          = 0.0006;

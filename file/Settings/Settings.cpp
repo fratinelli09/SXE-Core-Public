@@ -211,6 +211,10 @@ bool CSettings::_Load(CReader& ini)
     else if (bSimulate && _Required(ini, CFG_PATH_SECTION, CFG_PATH_DATA, path.strData))
         _CheckFolder(CFG_PATH_SECTION, CFG_PATH_DATA, path.strData = _Resolve(path.strData));
 
+    _Optional(ini, CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARKET, exchange.strMarket);
+    if (exchange.strMarket != CFG_MARKET_FUTURES && exchange.strMarket != CFG_MARKET_SPOT)
+        _AddError(Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARKET) + " = '" + exchange.strMarket +
+                  "' is not valid (allowed values: " CFG_MARKET_FUTURES ", " CFG_MARKET_SPOT ")");
     _Optional(ini, CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARGIN_MODE, exchange.strMarginMode);
     if (exchange.strMarginMode != CFG_MARGIN_CROSSED && exchange.strMarginMode != CFG_MARGIN_ISOLATED)
         _AddError(Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARGIN_MODE) + " = '" + exchange.strMarginMode +
@@ -219,6 +223,19 @@ bool CSettings::_Load(CReader& ini)
     if (exchange.strPositionMode != CFG_POSITION_ONE_WAY && exchange.strPositionMode != CFG_POSITION_HEDGE)
         _AddError(Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_POSITION_MODE) + " = '" + exchange.strPositionMode +
                   "' is not valid (allowed values: " CFG_POSITION_ONE_WAY ", " CFG_POSITION_HEDGE ")");
+    // spot: nothing is borrowed. A cross margin or a hedge asked for would be ignored without a word,
+    // so it is an error: the configuration says something the simulation would not do
+    if (exchange.strMarket == CFG_MARKET_SPOT)
+    {
+        if (exchange.strMarginMode == CFG_MARGIN_CROSSED)
+            _AddError(Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARGIN_MODE) + " = " CFG_MARGIN_CROSSED
+                      " is not possible with " + Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARKET) + " = " CFG_MARKET_SPOT
+                      " (no margin on the spot market: leave it out)");
+        if (exchange.strPositionMode == CFG_POSITION_HEDGE)
+            _AddError(Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_POSITION_MODE) + " = " CFG_POSITION_HEDGE
+                      " is not possible with " + Key(CFG_EXCHANGE_SECTION, CFG_EXCHANGE_MARKET) + " = " CFG_MARKET_SPOT
+                      " (no short positions on the spot market: leave it out)");
+    }
 
     _Optional(ini, CFG_EXCHANGE_SECTION, CFG_EXCHANGE_FEE_TAKER, exchange.dFeeTaker);
     _Optional(ini, CFG_EXCHANGE_SECTION, CFG_EXCHANGE_FEE_MAKER, exchange.dFeeMaker);
