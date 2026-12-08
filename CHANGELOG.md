@@ -6,6 +6,20 @@ The strategy interface has its own number (`SXE_API_VERSION` in `file/SDK/Strate
 the engine refuses strategies built for a different one.
 
 
+## 3.0.1 - 2026-12-08
+
+The markets of the example strategies. Nothing changes in the engine: every golden reference of
+3.0.0 is identical.
+
+- `Template.ini` and `SimpleDca.ini` say the markets they are written for, in the line
+  `# Markets: futures, spot` under their title: SXE Studio 0.18 shows a strategy only on the
+  markets it names (futures when the line is missing), so the examples are now also among its
+  spot strategies. The leverage of both is noted as always 1 on spot.
+- The Template on the spot market is long only: `direction = short` or `both` stops the run at the
+  start ("direction = both is not possible on the spot market (no short): use direction = long, or
+  futures") instead of running with every short rejected.
+- Tests `template_spot_long` and `template_spot_both` (61 in all).
+
 ## 3.0.0 - 2026-12-08
 
 The spot market. Strategy interface 5 (`SXE_API_VERSION`) and C strategy contract 2

@@ -250,6 +250,17 @@ string(REPLACE "direction   = long" "direction   = both" TEMPLATE_TEXT "${TEMPLA
 string(REPLACE "leverage    = 1" "leverage    = 3" TEMPLATE_TEXT "${TEMPLATE_TEXT}")
 file(WRITE ${TEST_DIR}/Template_both.ini "${TEMPLATE_TEXT}")
 sxe_test_config(golden_template_both LIBRARY Template FOLDER ${TEMPLATE_DIR} STRATEGY_CONFIG ${TEST_DIR}/Template_both.ini)
+# Template on the spot market: long runs, short or both stop at the start with the reason
+sxe_test_config(template_spot_both LIBRARY Template FOLDER ${TEMPLATE_DIR} STRATEGY_CONFIG ${TEST_DIR}/Template_both.ini
+                MARKET spot END_DATE 2023-01-31)
+add_test(NAME template_spot_both COMMAND SXE ${TEST_DIR}/template_spot_both.ini)
+set_tests_properties(template_spot_both PROPERTIES
+    PASS_REGULAR_EXPRESSION "Strategy Init failed: direction = both is not possible on the spot market")
+sxe_test_config(template_spot_long LIBRARY Template FOLDER ${TEMPLATE_DIR} STRATEGY_CONFIG ${TEMPLATE_CONFIG}
+                MARKET spot END_DATE 2023-01-31)
+add_test(NAME template_spot_long COMMAND ${CMAKE_COMMAND} -DMODE=LOG_HAS -DSXE=$<TARGET_FILE:SXE>
+         -DCONFIG=${TEST_DIR}/template_spot_long.ini -DDIR=${TEST_DIR}/template_spot_long
+         "-DPATTERN=Template: averages .* long only" -P ${SXE_TEST_SCRIPT})
 
 # spot market: the coins bought with the USDT held. SimpleDca at leverage 1 (safety orders, take
 # profit), the test strategy with limit buys and limit closes; no funding, no liquidation

@@ -19,7 +19,7 @@ print(f"return {r.return_pct:+.2f}%, max drawdown {r.max_drawdown_pct:.2f}%")
 ```
 
 Windows package ready to run in every [release](https://github.com/fratinelli09/SXE-Core-Public/releases/latest).
-59 tests in CI on Linux arm64 and Windows x64. Version 3.0.0 ([CHANGELOG](CHANGELOG.md)) -
+61 tests in CI on Linux arm64 and Windows x64. Version 3.0.1 ([CHANGELOG](CHANGELOG.md)) -
 [Italian version](README_IT.md)
 
 The strategy is compiled as a separate shared library (`.so` on Linux, `.dll` on Windows)
@@ -78,6 +78,10 @@ accumulate the coin (DCA, periodic purchases) without borrowing.
 - the same orders, fees (fee in USDT), slippage, quantity step and minimum notional as futures
 - the equity is the USDT plus the coins at the current price; the strategy reads the market in
   `ExchangeRules::eMarket` (C: `sxe_rules.market`)
+- a strategy's settings say the markets it is written for in the line `# Markets: futures, spot`
+  under their title (both examples are for both; SXE Studio shows a strategy on the markets it
+  names, futures when the line is missing). The Template on spot is long only: `direction =
+  short` or `both` stops the run at the start with the reason
 
 ### Intra-candle price path
 Each candle is walked as a sequence of ticks (close only, by candle direction, low first or
@@ -513,7 +517,7 @@ The tests run the golden references from Python too (`file/Tests/Python`).
 
 ## Tests
 
-`./comp_All.sh test` runs 59 tests on fixed real data (`file/Tests/Data`: BTCUSDT 1h and
+`./comp_All.sh test` runs 61 tests on fixed real data (`file/Tests/Data`: BTCUSDT 1h and
 funding, 2023-2024) and on a few hand-made candles:
 
 | Test | Checks |
@@ -544,6 +548,7 @@ funding, 2023-2024) and on a few hand-made candles:
 | `limit_touch` | the same with `limit_fill = touch`: filled as soon as it is touched |
 | `golden_spot_simpledca`, `golden_spot_limit` | the SimpleDca strategy and the limit test strategy on the spot market |
 | `spot_leverage`, `spot_no_short` | spot: the leverage asked is reported and filled at 1; a sell with nothing held is rejected |
+| `template_spot_long`, `template_spot_both` | the Template on spot: long runs, long and short stops at the start with the reason |
 | `config_spot_crossed`, `config_bad_market` | spot with cross margin or hedge mode, and an unknown market, are configuration errors |
 | `multirun_golden_template` | several engines in one process: a full run, a run that writes no files and 4 runs in parallel give the same numbers |
 | `multirun_golden_isolated` | the same with liquidations |

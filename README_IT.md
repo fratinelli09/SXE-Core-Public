@@ -19,7 +19,7 @@ print(f"rendimento {r.return_pct:+.2f}%, drawdown massimo {r.max_drawdown_pct:.2
 ```
 
 Pacchetto Windows pronto all'uso in ogni [release](https://github.com/fratinelli09/SXE-Core-Public/releases/latest).
-59 test nella CI su Linux arm64 e Windows x64. Versione 3.0.0 (modifiche in
+61 test nella CI su Linux arm64 e Windows x64. Versione 3.0.1 (modifiche in
 [CHANGELOG](CHANGELOG.md), in inglese) - [English version](README.md)
 
 La strategia è compilata come libreria separata (`.so` su Linux, `.dll` su Windows) e non sa
@@ -82,6 +82,10 @@ accumulano la moneta (DCA, acquisti periodici) senza prestiti.
 - stessi ordini, commissioni (in USDT), slippage, passo della quantità e valore minimo dei futures
 - l'equity è gli USDT più le monete al prezzo corrente; la strategia legge il mercato in
   `ExchangeRules::eMarket` (C: `sxe_rules.market`)
+- le impostazioni di una strategia dicono i mercati per cui è scritta nella riga
+  `# Markets: futures, spot` sotto il titolo (i due esempi valgono per entrambi; SXE Studio mostra
+  una strategia sui mercati che nomina, futures se la riga manca). Il Template sullo spot è solo
+  long: `direction = short` o `both` ferma la corsa all'avvio con il motivo
 
 ### Percorso del prezzo dentro la candela
 Ogni candela viene percorsa come una sequenza di tick (solo chiusura, secondo la direzione,
@@ -120,7 +124,7 @@ registro e ogni ciclo sposta dei file: le strategie con molti ordini sono più l
 Windows, dove aprire un file costa molto di più (la stessa corsa richiede qualche secondo).
 
 ### Testato
-59 test CTest su dati di mercato reali fissi (BTCUSDT 2023-2024) e su candele costruite a
+61 test CTest su dati di mercato reali fissi (BTCUSDT 2023-2024) e su candele costruite a
 mano, eseguiti da GitHub Actions a ogni push su Linux arm64 (GCC 14) e Windows x64 (MSVC), con
 gli stessi riferimenti golden su entrambi.
 
@@ -523,7 +527,7 @@ I test fanno girare i riferimenti golden anche da Python (`file/Tests/Python`).
 
 ## Test
 
-`./comp_All.sh test` lancia 59 test su dati reali fissi (`file/Tests/Data`: BTCUSDT 1h e
+`./comp_All.sh test` lancia 61 test su dati reali fissi (`file/Tests/Data`: BTCUSDT 1h e
 funding, 2023-2024) e su poche candele costruite a mano:
 
 | Test | Verifica |
@@ -554,6 +558,7 @@ funding, 2023-2024) e su poche candele costruite a mano:
 | `limit_touch` | lo stesso con `limit_fill = touch`: eseguito appena toccato |
 | `golden_spot_simpledca`, `golden_spot_limit` | la strategia SimpleDca e la strategia di test con i limiti sul mercato spot |
 | `spot_leverage`, `spot_no_short` | spot: la leva chiesta è segnalata ed eseguita a 1; una vendita senza monete è rifiutata |
+| `template_spot_long`, `template_spot_both` | il Template sullo spot: long gira, long e short si ferma all'avvio con il motivo |
 | `config_spot_crossed`, `config_bad_market` | spot con margine crossed o modalità hedge, e un mercato sconosciuto, sono errori di configurazione |
 | `multirun_golden_template` | più motori nello stesso processo: una corsa completa, una che non scrive file e 4 in parallelo danno gli stessi numeri |
 | `multirun_golden_isolated` | lo stesso con le liquidazioni |

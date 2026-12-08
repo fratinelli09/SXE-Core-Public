@@ -105,6 +105,14 @@ bool CTemplateStrategy::Init(const InitContext& ctx)
 {
 	pLog = &ctx.log;
 
+	//spot: the coins held are sold, a short is never opened
+	if(bShort && ctx.rules.eMarket == Market::Spot)
+	{
+		strLastError = std::string(TEMPLATE_DIRECTION " = ") + (bLong ? "both" : "short") +
+		               " is not possible on the spot market (no short): use direction = long, or futures";
+		return false;
+	}
+
 	vCloses.assign(nSlowPeriod, 0.0);
 	nCount = 0;
 	dSumFast = dSumSlow = 0;
